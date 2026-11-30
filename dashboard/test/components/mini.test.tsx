@@ -44,3 +44,10 @@ it('Pop out renders the numbers in the new window, and Close mini closes it', as
   act(() => {});
   expect(screen.getByRole('button', { name: 'Pop out' })).toHaveAttribute('aria-pressed', 'false');
 });
+
+it('shows cadence and speed of 0 when stopped, a dash only without data', () => {
+  render(<MiniView mode="recording" paused={false} seconds={5} live={{ ...LIVE, cadence_rpm: 0, speed_kmh: 0, heart_rate_bpm: 0 }} />);
+  expect(document.querySelector('.mini-cell.cad .mini-value')).toHaveTextContent('0rpm');
+  expect(document.querySelector('.mini-cell.speed .mini-value')).toHaveTextContent('0.0km/h');
+  expect(document.querySelector('.mini-cell.hr .mini-value')).toHaveTextContent('–bpm');
+});
