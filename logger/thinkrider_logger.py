@@ -86,6 +86,8 @@ from coach import Coach, CoachError  # noqa: E402 (logger/)
 from garmin_rides import GarminError  # noqa: E402 (logger/)
 from env import load_env  # noqa: E402 (logger/)
 import fec  # noqa: E402 (logger/)
+from media_control import MediaControl, DemoMedia  # noqa: E402 (logger/)
+from keep_awake import KeepAwake  # noqa: E402 (logger/)
 
 
 # --------------------------------------------------------------------------
@@ -385,6 +387,7 @@ class Live:
         self.ftp_tests = None          # FtpTests: guided FTP test and its saved results
         self.workout = None            # WorkoutStore: the loaded workout, shared by every browser
         self.coach = None              # Coach: optional Claude evaluation of a ride (coach.py)
+        self.media = None              # MediaControl / DemoMedia: the Mac's music (media_control.py)
 
     # -- ride control (Start / Finish buttons) ------------------------------
     @property
@@ -752,6 +755,10 @@ async def handle_http(reader, writer, live: Live):
                     raise ValueError
             except (KeyError, ValueError, OverflowError):
                 body, code = b"bad request", "400 Bad Request"
+        elif path == "/media" and method == "POST" and live.media:
+            ok = await live.media.press(params.get("do", ""))
+            body, ctype = (b"ok", "text/plain") if ok else (b"not available", "text/plain")
+            code = "200 OK" if ok else "400 Bad Request"
         elif path == "/quit" and method == "POST" and live.quit:
             print("Stop pressed on the dashboard")
             live.quit()
@@ -1653,8 +1660,13 @@ async def main_async(args):
     live.workout = workout_store.WorkoutStore(live, WORKOUT_FILE, demo=args.demo)
     load_env(os.path.join(ROOT, ".env"))       # ANTHROPIC_API_KEY, GARMIN_API_KEY
     live.coach = Coach()
+    live.media = DemoMedia(live) if args.demo else MediaControl(live)
+    live.media.start()
     live.status["coach"] = live.coach.status()
     t0 = time.monotonic()
+    awake = KeepAwake()
+    if not args.allow_sleep and awake.start():
+        print("Keeping this Mac awake while the logger runs (--allow-sleep to turn off).")
 
     # Stop button on the dashboard, closing the launcher's Terminal window (SIGHUP) or
     # a kill (SIGTERM) all end like Ctrl+C: a ride in progress is saved.
@@ -1712,6 +1724,8 @@ async def main_async(args):
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await live.control.close()        # trainer back to 0 %, control released
+        await live.media.close()
+        awake.close()
         await devices.close()
         server.close()
         fit = live.finish_ride()          # Ctrl+C mid-ride still saves the .FIT
@@ -1749,6 +1763,8 @@ def main():
     p.add_argument("--port", type=int, default=None,
                    help=f"dashboard port (default: {DEFAULT_PORT}, or the next free one if "
                    "something else, e.g. a Docker container, already uses it)")
+    p.add_argument("--allow-sleep", action="store_true",
+                   help="let the Mac sleep while the logger runs (by default it stays awake on macOS)")
     p.add_argument("--no-browser", action="store_true", help="don't open the dashboard automatically")
     p.add_argument("--out", default=os.path.join(ROOT, "rides", datetime.now().strftime("x2max_%Y%m%d_%H%M%S")),
                    help="output folder")

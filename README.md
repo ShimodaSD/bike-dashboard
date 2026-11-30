@@ -62,6 +62,10 @@ A Terminal window shows the log; leave it open. To stop, use **Settings > Stop l
 the window or press Ctrl+C (a ride in progress is saved either way). If Finder says a
 `.command` file can't be opened, right-click it > Open once.
 
+While the logger runs, the Mac doesn't go to sleep on its own (it runs `caffeinate`; closing the
+lid still sleeps it; `--allow-sleep` turns this off), and while the dashboard page is open the
+screen stays on too. The phone's screen can't be kept on this way over plain `http://`.
+
 Any other option goes straight to the logger (`scripts/start.sh --help` lists them all), and
 `uv run logger/thinkrider_logger.py` still works on its own if you'd rather skip the checks.
 
@@ -164,6 +168,19 @@ distance, heart rate, laps). After **Finish**, click **Send to Strava** or **Sen
 Garmin Connect**: it downloads the `.fit` and opens the site's upload page in a new tab,
 where you drag the file in (Strava: [strava.com/upload/select](https://www.strava.com/upload/select),
 Garmin: Import Data). There is no automatic upload: Strava's API needs a paid subscription.
+
+## Music
+
+**Music** (or the M key) on the dashboard opens a small remote: play / pause, previous, next and
+volume for whatever plays on the Mac running the logger: YouTube Music in a browser tab, Spotify
+or Music. It works from a phone too. The logger presses the Mac's media keys
+(`logger/media_control.py`), so there is no account or API key. The Spotify and Music apps also
+show the song that is playing.
+
+- The first time Spotify or Music is controlled, macOS asks to let **Terminal** control it: allow it.
+- For YouTube Music in a browser, allow **Terminal** under System Settings › Privacy & Security ›
+  Accessibility (it lets the logger press the media keys), then restart the logger. The panel
+  says when this is missing.
 
 ## Dashboard
 
