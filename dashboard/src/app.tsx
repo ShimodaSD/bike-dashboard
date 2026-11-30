@@ -12,8 +12,7 @@
 //   POST /quit    stop the logger
 //   GET  /ride.fit  the finished ride (or the ride so far)
 //
-// Music (music/): Spotify and YouTube Music play in their own embedded players, straight from the
-// services; the logger is not involved.
+//   POST /media?do=playpause|next|previous|volup|voldown   the Mac's music (music/music-panel.tsx)
 //
 // State comes from two external stores read with useSyncExternalStore: the logger's live feed
 // (hooks/feed.js) and settings in localStorage (hooks/stored.js). Everything else is derived while
@@ -38,6 +37,7 @@ import { HrZonesSettings } from './hr/hr-settings';
 import { PastRides } from './past/past-rides';
 import { LEVELS, PROFILE_SOURCE, fmtWkg, levelOf, wkgOf, type ProfileSex } from './util/profile';
 import { useRoute, goLive, type Route } from './hooks/route';
+import { useKeepScreenOn } from './hooks/wake-lock';
 import { Nav, PageHead } from './nav/nav';
 import { Train } from './train/train';
 import { FtpTestBand, protocolWorkout, startFtpTest } from './ftp/ftp';
@@ -689,6 +689,7 @@ const LAP_FLASH_S = 3;                               // "Lap N started" for the 
 
 export function App() {
   const route = useRoute();
+  useKeepScreenOn();                                 // the Mac's screen stays on while this page is open
   const [smooth, setSmooth] = useStored('powerSmooth', 0);
   const [liveRate, setLiveRate] = useStored<LiveRate>('liveRate', 'auto');
   const rate = liveRate === 'saver' || (liveRate === 'auto' && TOUCH) ? 2 : 0;
@@ -862,8 +863,7 @@ export function App() {
         </div>
       </section>
       </div>}
-      {/* outside the pages, so the music keeps playing on every page */}
-      <MusicPanel open={musicOpen} onClose={closeMusic} />
+      {musicOpen && <MusicPanel media={status.media} onClose={closeMusic} />}
     </div>
   );
 }
