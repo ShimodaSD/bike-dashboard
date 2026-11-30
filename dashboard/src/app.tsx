@@ -14,6 +14,8 @@
 //
 //   POST /media?do=playpause|next|previous|volup|voldown   the Mac's music (music/music-panel.tsx)
 //
+// Pop out (mini/mini.tsx): ride time, speed, heart rate and cadence in a small always-on-top window.
+//
 // State comes from two external stores read with useSyncExternalStore: the logger's live feed
 // (hooks/feed.js) and settings in localStorage (hooks/stored.js). Everything else is derived while
 // rendering. Effects are kept for real outside systems only: feeding the uPlot charts, document key
@@ -42,6 +44,7 @@ import { Nav, PageHead } from './nav/nav';
 import { Train } from './train/train';
 import { FtpTestBand, protocolWorkout, startFtpTest } from './ftp/ftp';
 import { MusicButton, MusicPanel } from './music/music-panel';
+import { MiniButton, MiniPortal } from './mini/mini';
 import type { DeviceChoice, DeviceKind, DeviceRole, FoundDevice, HrState, HrStatus, LiveValues, RideState,
   RideStatus, Sample, ScanStatus, Status, TrainerState } from './types/feed';
 import type { Workout } from './types/workout';
@@ -825,7 +828,7 @@ export function App() {
   return (
     <div className="wrap">
       <Header status={status} ride={ride} act={act} page={page} onNavigate={onNavigate}
-              music={<MusicButton open={musicOpen} onToggle={toggleMusic} />} />
+              music={<>{!TOUCH && <MiniButton />}<MusicButton open={musicOpen} onToggle={toggleMusic} /></>} />
       <Nav page={page} recording={mode === 'recording'} paused={paused} seconds={hist.length} onNavigate={onNavigate} />
       {!online && <div className="offline" role="alert">The dashboard lost contact with the logger.
         If it was stopped, start it again with <b>Start X2Max</b>. Retrying…</div>}
@@ -864,6 +867,8 @@ export function App() {
       </section>
       </div>}
       {musicOpen && <MusicPanel media={status.media} onClose={closeMusic} />}
+      <MiniPortal mode={mode} paused={paused} seconds={hist.length}
+                  live={fresh ? now : mode === 'recording' && !paused ? last : preview} />
     </div>
   );
 }
