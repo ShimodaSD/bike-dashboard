@@ -737,7 +737,12 @@ button.primary, a.btn.primary, button.start, .seg button.on, .dial-quick button.
   background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
 button.primary:hover, a.btn.primary:hover, button.start:hover { background: #d9f58a; border-color: #d9f58a; }
 button.danger { background: var(--critical); border-color: var(--critical); color: #fff; }
-button.quiet { background: transparent; border-color: transparent; }
+/* quiet = outlined ghost pill, so it still reads as a button and not as plain text */
+button.quiet { background: transparent; border-color: var(--rim); }
+/* show/hide toggles get a chevron that flips when open */
+button.quiet[aria-expanded]::after { content: ""; width: 12px; height: 8px; flex: none; background: var(--chevron) no-repeat center / 12px 8px;
+                                     transition: transform .15s; }
+button.quiet[aria-expanded="true"]::after { transform: rotate(180deg); }
 button.quiet:hover { background: var(--glass-2); }
 button.primary kbd, button.start kbd { background: rgba(19, 23, 26, .12); border-color: rgba(19, 23, 26, .25); color: var(--on-accent); }
 .seg { padding: 3px; gap: 2px; border-radius: 999px; background: var(--glass-2); border: 1px solid var(--rim); }
@@ -901,6 +906,8 @@ button.bl-template small { color: var(--text-muted); font-size: 12.5px; font-wei
 .bl-saved-name { color: var(--text-secondary); font-size: 14px; }
 .bl-saved-name b { color: var(--text-primary); font-weight: 600; }
 .bl-saved-act { margin-left: auto; display: inline-flex; gap: 4px; }
+/* More stats beside the tiles: a normal-height pill (stretched to tile height it read as a blank tile) */
+.stats:not(.more) .more-btn { align-self: center; }
 </style>
 </head>
 <body>
