@@ -48,6 +48,9 @@ import { MiniButton, MiniPortal } from './mini/mini';
 import type { DeviceChoice, DeviceKind, DeviceRole, FoundDevice, HrState, HrStatus, LiveValues, RideState,
   RideStatus, Sample, ScanStatus, Status, TrainerState } from './types/feed';
 import type { Workout } from './types/workout';
+import { WEB } from './backend/mode';
+import { fitHref, send } from './backend/api';
+import { WebDevices, WebNotice } from './web/devices';
 
 type Mode = RideState;                   // what the page shows: ready (preview), recording, finished
 type LiveRate = 'auto' | 'fast' | 'saver';
@@ -65,7 +68,7 @@ const r0 = (v: number | null | undefined) => (nz(v) ? Math.round(v) : '–');
 // Instant numbers older than this are ignored (trainer stopped sending).
 const FRESH_MS = 2500;
 
-const post = (path: string) => fetch(path, { method: 'POST' }).catch(() => {});
+const post = (path: string) => { void send(path); };
 // Touch screens say "Tap", mice say "Click".
 const PRESS = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches ? 'Tap' : 'Click';
 const postLap = () => post('/lap');
@@ -79,7 +82,7 @@ const STATUS: Record<TrainerState, PillRow<Partial<Status>>> = {
   searching:    ['--warning', s => s.device ? `Looking for ${s.device}…` : 'Searching for trainer…', 'Searching…'],
   reconnecting: ['--warning', () => 'Trainer lost · reconnecting (timer paused)', 'Trainer lost'],
   starting:     ['--warning', () => 'Starting…', 'Starting…'],
-  off:          ['--text-muted', () => 'Trainer search off', 'Trainer off'],
+  off:          ['--text-muted', () => (WEB ? 'No trainer · connect one' : 'Trainer search off'), WEB ? 'No trainer' : 'Trainer off'],
 };
 
 // Separate heart-rate device (Garmin watch broadcasting HR, chest strap ...)
@@ -87,7 +90,7 @@ const HR_STATUS: Record<HrState, PillRow<Partial<HrStatus>>> = {
   connected:    ['--good', h => `HR · ${h.device || 'connected'}`, 'HR'],
   searching:    ['--warning', h => h.device ? `HR · looking for ${h.device}` : 'HR · looking for watch or strap', 'HR…'],
   reconnecting: ['--warning', h => `HR · ${h.device || 'device'} lost, reconnecting`, 'HR lost'],
-  off:          ['--text-muted', () => 'HR · off', 'HR off'],
+  off:          ['--text-muted', () => (WEB ? 'HR · not connected' : 'HR · off'), 'HR off'],
 };
 const Pill = ({ col, long, short }: { col: string; long: string; short: string }) => (
   <span className="pill"><span className="dot" style={{ background: `var(${col})` }} />
@@ -268,20 +271,20 @@ export function Settings({ ftp, setFtp, kg, setKg, sex, setSex, onCsv, canCsv, s
         </div>
       </section>
       <section className="settings" aria-labelledby="set-data">
-        <h3 id="set-data">Ride data and logger</h3>
+        <h3 id="set-data">{WEB ? 'Ride data' : 'Ride data and logger'}</h3>
         <div className="field">
           <span className="flabel">This ride</span>
           <div className="inline"><button onClick={onCsv} disabled={!canCsv}>Export CSV</button></div>
-          <p className="help">The logger also writes a CSV and a .FIT file to its ride folder.</p>
+          <p className="help">{WEB ? 'The 1-second data of this ride, for a spreadsheet.' : 'The logger also writes a CSV and a .FIT file to its ride folder.'}</p>
         </div>
         <div className="field">
           <span className="flabel">Clear data</span>
           <ClearData recording={recording} />
         </div>
-        <div className="field">
+        {!WEB && <div className="field">
           <span className="flabel">Logger</span>
           <StopLogger />
-        </div>
+        </div>}
       </section>
       <section className="settings" aria-labelledby="set-tips">
         <h3 id="set-tips">Tips</h3>
@@ -289,7 +292,7 @@ export function Settings({ ftp, setFtp, kg, setKg, sex, setSex, onCsv, canCsv, s
           <p className="help">Garmin watch heart rate: turn on <b>Broadcast Heart Rate</b> on the watch.
             Close Zwift and the trainer’s app (ThinkRider, Tacx Training) first: the trainer and the watch accept one connection at a time.
             <span className="keys"> Keys, on any page: <Kbd k="S" /> start, <Kbd k="L" /> lap, <Kbd k="P" /> pause / resume, <Kbd k="F" /> twice to finish,
-            <Kbd k="−" /> <Kbd k="+" /> grade (Trainer control on), <Kbd k="M" /> music.</span></p>
+            <Kbd k="−" /> <Kbd k="+" /> grade (Trainer control on){WEB ? '' : <>, <Kbd k="M" /> music</>}.</span></p>
         </div>
       </section>
     </section>
@@ -303,6 +306,7 @@ function ClearData({ recording }: { recording: boolean }) {
     <div className="inline"><button className={armedCls(armed)} disabled={recording} onClick={() => press(() => post('/clear'))}>
       {armed ? `${PRESS} again to clear` : 'Clear all data'}</button></div>
     <p className="help">{recording ? 'Finish the ride first. Clearing during a ride would throw it away.'
+      : WEB ? 'Empties the dashboard: ride, laps, totals and charts. Download the .FIT first if you want to keep the ride.'
       : 'Empties the dashboard: ride, laps, totals and charts. Files already in the ride folder are kept.'}</p>
   </>;
 }
@@ -624,7 +628,7 @@ interface SendToProps {
   ride: Partial<RideStatus>; href?: string; label: string; className?: string; used: boolean; onDownload: () => void;
 }
 function SendTo({ ride, href, label, className = '', used, onDownload }: SendToProps) {
-  return <a className={'btn ' + (used ? 'used' : className)} href="/ride.fit" download={ride.fit ?? undefined}
+  return <a className={'btn ' + (used ? 'used' : className)} href={fitHref()} download={ride.fit ?? undefined}
             aria-label={used ? `${label} (done)` : undefined}
             onClick={() => { onDownload(); if (href) window.open(href, '_blank', 'noopener'); }}>{used && <Check />}{label}</a>;
 }
@@ -646,14 +650,14 @@ export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownloa
     body = ride.paused ? <><span className="badge paused">Paused</span>
       <span>{ftpTest ? 'FTP test' : 'Ride'} {ride.n || 1} paused · the timer{ftpTest ? ', the test' : ''} and the workout wait. Nothing is recorded until you press <b>Resume</b>.</span></>
       : <><span className="badge rec">REC</span>
-      <span>Recording {ftpTest ? 'FTP test' : 'ride'} {ride.n || 1} · saved every second to <b>{dir}</b></span>
+      <span>Recording {ftpTest ? 'FTP test' : 'ride'} {ride.n || 1} · {WEB ? <>kept in this browser until you download it</> : <>saved every second to <b>{dir}</b></>}</span>
       {lapFlash ? <span className="flash">Lap {lapFlash} started</span> : null}</>;
   } else if (ride.state === 'finished' && ride.fit) {
     cls = 'done';
     const used: string[] = sent.fit === ride.fit ? sent.to : [];
     body = <>
       <span className="badge done">Saved</span>
-      <span className="what">Saved on this computer · {fmtT(seconds)}<small>{ride.fit} in {dir}</small></span>
+      <span className="what">{WEB ? 'Ride finished' : 'Saved on this computer'} · {fmtT(seconds)}<small>{WEB ? `${ride.fit} is ready to download` : `${ride.fit} in ${dir}`}</small></span>
       <button className="quiet resume" onClick={() => post('/resume')}>Resume ride</button>
       <span className="actions">
         <SendTo ride={ride} className="primary" label="Download .FIT" used={used.includes('file')} onDownload={() => onDownload('file')} />
@@ -665,7 +669,7 @@ export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownloa
       <span className={'hint' + (used.length ? '' : ' next')}>{used.length
         ? <>Downloaded {ride.fit}. Drag it into the upload page to finish.</>
         : <>Not on Strava or Garmin yet. <b>Send to…</b> downloads the .FIT and opens the upload page: drag the file in.</>}</span>
-      {startArmed && <span className="warn">Starting again clears these buttons. The file stays in {dir}</span>}</>;
+      {startArmed && <span className="warn">{WEB ? 'Starting again replaces this ride. Download the .FIT first to keep it.' : `Starting again clears these buttons. The file stays in ${dir}`}</span>}</>;
   } else if (ride.state === 'finished') {
     body = <span>Ride finished. Nothing was recorded.</span>;
   } else {
@@ -716,7 +720,7 @@ export function App() {
   const wo = status.workout !== undefined ? status.workout : localWo;
   const setWo = (w: Workout | null) => {
     setLocalWo(w);
-    fetch('/workout', { method: 'POST', body: w ? JSON.stringify(w) : '' }).catch(() => {});
+    void send('/workout', w ? JSON.stringify(w) : '');
   };
   const [woSound, setWoSound] = useStored('workoutSound', true);
   const [sent, setSent] = useStored<Sent | null>('sent', NOT_SENT);   // which buttons were used for which .fit
@@ -804,7 +808,7 @@ export function App() {
     else if (key === 'f' && mode === 'recording') act.finish();
     else if (key === 'p' && mode === 'recording') act.pause();
     else if (key === 's' && mode !== 'recording') act.start();
-    else if (key === 'm') toggleMusic();
+    else if (key === 'm' && !WEB) toggleMusic();
     else controlKey(e, ctl);
   });
   useEffect(() => {
@@ -828,16 +832,17 @@ export function App() {
   return (
     <div className="wrap">
       <Header status={status} ride={ride} act={act} page={page} onNavigate={onNavigate}
-              music={<>{!TOUCH && <MiniButton />}<MusicButton open={musicOpen} onToggle={toggleMusic} /></>} />
+              music={<>{!TOUCH && <MiniButton />}{!WEB && <MusicButton open={musicOpen} onToggle={toggleMusic} />}</>} />
       <Nav page={page} recording={mode === 'recording'} paused={paused} seconds={hist.length} onNavigate={onNavigate} />
+      {WEB && <WebNotice />}
       {!online && <div className="offline" role="alert">The dashboard lost contact with the logger.
         If it was stopped, start it again with <b>Start X2Max</b>. Retrying…</div>}
       {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }}
                                  ftpTest={{ ftpStatus, ftp, setFtp, recording: mode === 'recording', startArmed: testArmed, onStart: startTest }} />
-      : page === 'rides' ? <PastRides rider={{ ftp, kg, sex, hrZones: hrZ }} coach={online ? status.coach : undefined} />
+      : page === 'rides' ? <PastRides rider={{ ftp, kg, sex, hrZones: hrZ }} coach={online ? status.coach : undefined} garmin={!WEB} />
       : page === 'devices' ? <section className="page" aria-labelledby="devices-h">
           <PageHead id="devices-h" title="Devices">The trainer and a heart-rate source. Close Zwift and the trainer’s app (ThinkRider, Tacx Training) first: each device takes one connection at a time.</PageHead>
-          <Devices status={status} recording={mode === 'recording'} />
+          {WEB ? <WebDevices status={status} recording={mode === 'recording'} /> : <Devices status={status} recording={mode === 'recording'} />}
         </section>
       : page === 'settings' ? <Settings ftp={ftp} setFtp={setFtp} kg={kg} setKg={setKg} sex={sex} setSex={setSex} hr={hrSet} setHr={setHrSet} smooth={smooth} setSmooth={setSmooth}
                                         liveRate={liveRate} setLiveRate={setLiveRate} onCsv={() => exportCsv(hist)} canCsv={hist.length > 0}

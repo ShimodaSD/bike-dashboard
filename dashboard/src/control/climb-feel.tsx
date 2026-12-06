@@ -6,6 +6,8 @@
 // also mid-climb. POST /control/sim?difficulty=&crr=&cw=
 import { useRef, useState } from 'react';
 import type { SimSettings } from '../types/feed';
+import { send } from '../backend/api';
+import { WEB } from '../backend/mode';
 
 export const SIM_DEFAULTS: SimSettings = { difficulty: 100, crr: 0.004, cw: 0.51 };
 const DIFF_MIN = 0, DIFF_MAX = 150, DIFF_STEP = 5;
@@ -17,8 +19,7 @@ const CRR_PRESETS: [number, string][] = [
 const DRAFT_MS = 1500;
 
 const sendSim = (s: Partial<SimSettings>) =>
-  fetch('/control/sim?' + new URLSearchParams(Object.entries(s).map(([k, v]) => [k, String(v)])), { method: 'POST' })
-    .catch(() => {});
+  send('/control/sim?' + new URLSearchParams(Object.entries(s).map(([k, v]) => [k, String(v)])));
 const sendDifficulty = (d: number) => sendSim({ difficulty: d });
 
 const fmtPct = (g: number) => `${g < 0 ? '−' : ''}${Math.abs(g).toFixed(1).replace(/\.0$/, '')}`;
@@ -105,7 +106,7 @@ export function ClimbFeel({ sim }: { sim: SimSettings }) {
           <WindField key={sim.cw} cw={sim.cw} />
         </div>
         <p className="help">Sent to the trainer with every grade. Some trainers ignore these two and only use the grade.
-          The logger remembers all three for your phone and computer.</p>
+          {WEB ? 'This browser remembers all three.' : 'The logger remembers all three for your phone and computer.'}</p>
         <div className="inline">
           <button onClick={() => sendSim(SIM_DEFAULTS)} disabled={isDefault}>Reset climb feel</button>
         </div>

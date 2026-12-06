@@ -834,3 +834,11 @@ html.mini-doc body::before { display: none; }
 .zonebar.hr { margin-top: 6px; height: 10px; }
 .zonebar.hr span { height: 4px; }
 .zonebar.hr span.on { height: 10px; box-shadow: 0 0 0 2px var(--text-primary); }
+
+/* Website build (src/web/): the notice above the pages and the Devices help */
+.web-notice { background: color-mix(in oklab, var(--warning) 12%, var(--glass)); border: 1px solid var(--warning); color: var(--text-primary);
+              padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
+.web-notice.demo { border-color: var(--power); background: color-mix(in oklab, var(--power) 12%, var(--glass)); }
+.web-notice a, .web-help a { color: inherit; font-weight: 600; }
+.web-help h3 { margin-bottom: 8px; }
+.web-help .help { margin: 0 0 8px; }

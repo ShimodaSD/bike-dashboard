@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   esbuild: { jsx: 'automatic' },
+  define: { __WEB__: 'false' },               // the logger's build (backend/mode.ts); web tests set it per test
   test: {
     environment: 'jsdom',
     include: ['test/unit/**/*.test.ts', 'test/components/**/*.test.tsx'],

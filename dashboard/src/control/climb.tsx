@@ -13,7 +13,7 @@ import type { ControlState, ControlStatus } from '../types/feed';
 import type { WorkoutAt } from '../types/workout';
 import { ClimbFeel } from './climb-feel';
 
-const post = (path: string) => fetch(path, { method: 'POST' }).catch(() => {});
+import { send as post } from '../backend/api';
 export const GRADE_MIN = -5, GRADE_MAX = 15, GRADE_STEP = 0.5;
 const QUICK = [0, 3, 6, 10];
 const ERG_PCT = [0.55, 0.75, 0.9, 1.05];       // quick ERG targets, fraction of FTP

@@ -268,3 +268,6 @@ devices.json
 # Dashboard test output (Playwright)
 dashboard/test-results/
 dashboard/playwright-report/
+
+# Website build (pnpm build:web), published by the Pages workflow
+dashboard/web-dist/

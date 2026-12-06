@@ -22,7 +22,12 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   src/review/         Ride review, its summary for Claude and Ask Claude
   src/import/         reading ride files (.fit / .tcx / .gpx / CSV) for a review
   src/past/           Past rides page (#rides): your last 10 Garmin rides, pick one to review
-  test/               dashboard tests: unit/ (Vitest), components/ (React Testing Library), e2e/ (Playwright)
+  src/backend/        which build this is (mode.ts) and the one way the pages talk to their backend (api.ts)
+  src/web/            the website build's engine: Web Bluetooth, recording, trainer control, FTP test, .FIT
+  web-dist/           index.html, the website build (pnpm build:web; not committed)
+  test/               dashboard tests: unit/ (Vitest), components/ (React Testing Library), e2e/ and
+                      e2e-web/ (Playwright: the logger's build, the website build)
+.github/workflows/    pages.yml: publishes the website build to GitHub Pages on a push to main
 tests/                logger tests (pytest); helpers/ has the fake Bluetooth, a .FIT reader and an HTTP client
 workouts/             test workouts: power, heart rate, cadence and speed targets (load them in Settings)
 rides/                your recordings, one folder per run (not committed)
@@ -68,6 +73,30 @@ screen stays on too. The phone's screen can't be kept on this way over plain `ht
 
 Any other option goes straight to the logger (`scripts/start.sh --help` lists them all), and
 `uv run logger/thinkrider_logger.py` still works on its own if you'd rather skip the checks.
+
+## The website (no install)
+
+The same dashboard also runs as a plain web page that connects to the trainer itself, with no logger
+and nothing to install: **https://shimodasd.github.io/bike-dashboard/**. It's meant for riders who
+don't have this repo, such as a friend with a Tacx.
+
+1. Open the link in **Chrome or Edge** on a computer or an Android phone. Safari and iPhone can't
+   connect to Bluetooth devices from a web page.
+2. **Devices** › **Connect trainer**: the browser lists nearby trainers; pick it and press Pair. Do the
+   same for a heart-rate strap or a watch broadcasting heart rate (optional). Next time the page
+   reconnects by itself where the browser allows it, or press Connect again.
+3. **Start**, ride, **Finish**, then **Send to Strava**: it downloads the `.FIT` and opens Strava's
+   upload page.
+
+Trainer control (climbs and ERG), workouts, the FTP test, laps, pause, heart-rate zones and the ride
+review work as on the Mac. FTP, weight, climb feel and FTP results are kept in that browser. The ride in
+progress is kept there too: if the tab closes mid-ride, it comes back finished, ready to resume or
+download. What needs the Mac isn't there: the music remote, Ask Claude, Garmin rides and keeping the
+computer awake with `caffeinate` (the screen still stays on while the page is open).
+`?demo` at the end of the address rides a simulated trainer and watch.
+
+It is built from the same source (`pnpm build:web`, see [Dashboard](#dashboard)) and published by
+`.github/workflows/pages.yml` on every push to `main` that changes `dashboard/`.
 
 ## Pick your trainer and heart-rate device
 
@@ -287,7 +316,14 @@ cd dashboard
 pnpm install
 pnpm typecheck       # tsc --noEmit, strict
 pnpm build           # rewrites dashboard/dashboard.html
+pnpm build:web       # the website: dashboard/web-dist/index.html (Bluetooth in the browser)
 ```
+
+Both builds come from the same pages. In the website build `src/backend/api.ts` sends the feed and
+the commands to `src/web/engine.ts` in the tab instead of the logger, and `WEB` (`src/backend/mode.ts`)
+hides what needs the Mac. The logger's `dashboard.html` doesn't contain the browser engine.
+The browser engine ports the logger's decoders, trainer control, FTP test and `.FIT` writer: when
+you change one side, change the other.
 
 esbuild strips the types without checking them, so run `pnpm typecheck` before a build.
 The SSE payload types in `dashboard/src/types/feed.ts` mirror what `logger/thinkrider_logger.py`
@@ -315,6 +351,7 @@ pnpm test                     # Vitest: ride maths, workouts, beep rules, live f
 pnpm build                    # the end-to-end tests use the built dashboard.html
 pnpm exec playwright install chromium   # once
 pnpm test:e2e                 # Playwright: a demo ride in Chromium at laptop and phone size
+pnpm build:web && pnpm test:e2e:web   # the website build's demo ride (no logger)
 pnpm test:all                 # typecheck + Vitest + Playwright
 ```
 
@@ -326,4 +363,7 @@ pnpm test:all                 # typecheck + Vitest + Playwright
 - `dashboard/test/e2e/`: starts `logger/thinkrider_logger.py --demo` on port 8765 (so a logger
   you have running on 8000 doesn't clash) and rides it: Start, Lap, Finish, the `.FIT` download,
   Resume, a workout, Trainer control and the device panel. Output goes to `dashboard/test-results/`.
+- `dashboard/test/e2e-web/`: serves `web-dist/index.html` on port 8766 and rides the website build's
+  demo (`?demo`). `test/unit/web-*.test.ts` cover its packets, trainer control, engine and `.FIT`, which
+  must match the logger's byte for byte (`test/fixtures/logger-fit.json`, made with `build_fit()`).
 - `pnpm test:watch` reruns the Vitest tests on save.
