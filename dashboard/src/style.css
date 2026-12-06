@@ -842,3 +842,46 @@ html.mini-doc body::before { display: none; }
 .web-notice a, .web-help a { color: inherit; font-weight: 600; }
 .web-help h3 { margin-bottom: 8px; }
 .web-help .help { margin: 0 0 8px; }
+/* ---- workout builder: Training page (builder/) */
+.bl-start > .help:first-child { margin-top: 0; }
+.bl-templates { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 10px; }
+button.bl-template { flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 14px; min-height: 64px;
+  border-radius: 16px; background: var(--glass-2); border: 1px solid var(--rim); text-align: left; }
+button.bl-template small { color: var(--text-muted); font-size: 12.5px; font-weight: 400; }
+.bl-top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; }
+.settings .bl-top .seg { margin-left: 0; }
+.bl-top .seg button.on { background: var(--accent); color: var(--on-accent); }
+.settings input.bl-name { width: min(320px, 70vw); text-align: left; }
+.bl-preview { position: relative; margin: 12px 0 4px; padding: 26px 10px 8px; border-radius: 14px; background: var(--glass-2); }
+.bl-preview svg { display: block; width: 100%; height: 72px; }
+.bl-preview line { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.bl-preview polygon { stroke: var(--page); stroke-width: 0; }
+.bl-preview .free { fill: var(--grid); }
+.bl-preview .z1 { fill: var(--z1); } .bl-preview .z2 { fill: var(--z2); } .bl-preview .z3 { fill: var(--z3); }
+.bl-preview .z4 { fill: var(--z4); } .bl-preview .z5 { fill: var(--z5); } .bl-preview .z6 { fill: var(--z6); }
+.bl-total { position: absolute; top: 6px; right: 12px; font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.bl-blocks { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.bl-block { padding: 10px 12px 12px; border-radius: 16px; background: var(--glass-2); border-left: 4px solid var(--bc, var(--z2)); }
+.bl-warmup, .bl-cooldown { --bc: var(--z2); } .bl-steady { --bc: var(--z3); } .bl-intervals { --bc: var(--z5); }
+.bl-recovery { --bc: var(--z1); } .bl-free { --bc: var(--text-muted); }
+.bl-head { display: flex; align-items: center; gap: 10px; }
+.bl-kind { font-weight: 650; }
+.bl-time { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.bl-move { margin-left: auto; display: inline-flex; gap: 2px; }
+.bl-move button { min-width: var(--tap); padding-left: 8px; padding-right: 8px; }
+.bl-fields { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 6px; }
+.settings .bl-field label { margin-bottom: 4px; font-size: 12.5px; }
+.bl-field label small { font-weight: 400; color: var(--text-muted); }
+.bl-unit { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 13.5px; white-space: nowrap; }
+.bl-unit small { color: var(--text-muted); min-width: 44px; }
+.settings .bl-unit input { width: 64px; }
+.bl-block > .help { margin-top: 6px; }
+.bl-add { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.bl-add button { border: 1px dashed var(--rim); }
+.bl-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.bl-saved { margin-top: 18px; }
+.bl-saved ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bl-saved li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 8px 6px 14px; border-radius: 14px; background: var(--glass-2); }
+.bl-saved-name { color: var(--text-secondary); font-size: 14px; }
+.bl-saved-name b { color: var(--text-primary); font-weight: 600; }
+.bl-saved-act { margin-left: auto; display: inline-flex; gap: 4px; }
