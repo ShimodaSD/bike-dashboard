@@ -56,8 +56,10 @@ test('demo ride: Trainer control climbs', async ({ page }) => {
 });
 
 test('without Bluetooth: says which browsers work, and Connect is off', async ({ page }) => {
-  await page.goto('/#devices');
+  await page.goto('/');
+  await page.getByRole('banner').getByRole('button', { name: /^Connect trainer/ }).click();   // Start, with no trainer
+  await expect(page).toHaveURL(/#devices$/);
   await expect(page.getByRole('alert')).toContainText('Chrome');
-  await expect(page.getByRole('button', { name: 'Connect trainer' })).toBeDisabled();
+  await expect(page.locator('section.devices').getByRole('button', { name: 'Connect trainer' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Stop logger' })).toHaveCount(0);
 });

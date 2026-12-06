@@ -130,6 +130,28 @@ describe('recording', () => {
     expect(posted()).toContain('/start');
   });
 
+  it('with no trainer, Start is Connect trainer and opens Devices (button and S key)', async () => {
+    const user = await renderApp(status({ state: 'off', connected: false, device: null }));
+    expect(screen.queryByRole('button', { name: /^Start(?! FTP)/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Connect trainer/ }));
+    await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(window.location.hash).toBe('#devices');
+    expect(posted()).not.toContain('/start');
+    window.location.hash = '';
+    await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await user.keyboard('s');
+    expect(window.location.hash).toBe('#devices');
+    expect(posted()).not.toContain('/start');
+  });
+
+  it('Connect trainer turns back into Start once the trainer connects', async () => {
+    await renderApp(status({ state: 'searching', connected: false }));
+    expect(screen.getByRole('button', { name: /^Connect trainer/ })).toBeInTheDocument();
+    act(() => { latestStream().emit('status', status()); });
+    expect(screen.queryByRole('button', { name: /^Connect trainer/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Start(?! FTP)/ })).toBeInTheDocument();
+  });
+
   it('a ride keeps recording on other pages: Live shows the time, the ride keys still work', async () => {
     const user = await renderApp(recording(), ride(Array(75).fill(250)));
     await openPage(user, 'Past rides');

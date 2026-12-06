@@ -49,7 +49,7 @@ import type { DeviceChoice, DeviceKind, DeviceRole, FoundDevice, HrState, HrStat
   RideStatus, Sample, ScanStatus, Status, TrainerState } from './types/feed';
 import type { Workout } from './types/workout';
 import { WEB } from './backend/mode';
-import { fitHref, send } from './backend/api';
+import { bluetoothMissing, fitHref, pickDevice, send } from './backend/api';
 import { WebDevices, WebNotice } from './web/devices';
 
 type Mode = RideState;                   // what the page shows: ready (preview), recording, finished
@@ -118,6 +118,7 @@ const Kbd = ({ k }: { k: string }) => <kbd aria-hidden="true">{k}</kbd>;
 interface Actions {
   finishArmed: boolean; startArmed: boolean; paused: boolean;
   lap: () => void; finish: () => void; start: () => void; pause: () => void;
+  connect: (() => void) | null;         // no trainer: Start becomes Connect trainer
 }
 interface HeaderProps {
   status: Partial<Status>; ride: Partial<RideStatus>; act: Actions; page: Route; onNavigate: () => void;
@@ -146,7 +147,10 @@ export function Header({ status, ride, act, page, onNavigate, music }: HeaderPro
                   aria-pressed={act.paused}>{act.paused ? 'Resume' : 'Pause'} <Kbd k="P" /></button>
           <button className={armedCls(act.finishArmed, 'finish')} onClick={act.finish} aria-keyshortcuts="F">
             {act.finishArmed ? `${PRESS} again to finish` : <>Finish <Kbd k="F" /></>}</button>
-        </> : <button className={armedCls(act.startArmed, 'start')} onClick={act.start} aria-keyshortcuts="S">
+        </> : act.connect ? <button className="start" onClick={act.connect} aria-keyshortcuts="S"
+                                    title="No trainer connected: connect one before you start">
+          Connect trainer <Kbd k="S" /></button>
+        : <button className={armedCls(act.startArmed, 'start')} onClick={act.start} aria-keyshortcuts="S">
           {act.startArmed ? `${PRESS} again to start` : <>{ride.state === 'finished' ? 'Start new ride' : 'Start'} <Kbd k="S" /></>}
         </button>}
       </div>
@@ -768,8 +772,17 @@ export function App() {
     lastMode.current = mode;
   }, [mode]);
 
+  // No trainer yet (search off, searching or lost): Start becomes Connect trainer, and turns back into
+  // Start once one connects. The website opens the browser's Bluetooth list right from the press (it
+  // only shows it for a press), staying on Live; without Bluetooth, and on the logger, it opens Devices.
+  // An unknown state (the logger starting up) keeps Start.
+  const noTrainer = !!status.state && status.state !== 'connected' && status.state !== 'demo' && status.state !== 'starting';
+  const openDevices = () => { setAutoDevices(false); window.location.hash = 'devices'; };
+  const connect = !noTrainer ? null
+    : WEB && !bluetoothMissing() ? () => { void pickDevice('trainer'); }
+    : openDevices;
   const act: Actions = {
-    finishArmed, startArmed, paused,
+    finishArmed, startArmed, paused, connect,
     lap: postLap,
     pause: () => post(`/pause?on=${paused ? 0 : 1}`),
     finish: () => pressFinish(() => post('/finish')),
@@ -807,7 +820,7 @@ export function App() {
     if (key === 'l' && mode === 'recording') act.lap();
     else if (key === 'f' && mode === 'recording') act.finish();
     else if (key === 'p' && mode === 'recording') act.pause();
-    else if (key === 's' && mode !== 'recording') act.start();
+    else if (key === 's' && mode !== 'recording') (act.connect ?? act.start)();
     else if (key === 'm' && !WEB) toggleMusic();
     else controlKey(e, ctl);
   });
