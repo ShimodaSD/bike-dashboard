@@ -309,7 +309,8 @@ step, or `OnHeartRate` / `OffHeartRate` on `IntervalsT`; speed the same way with
 
 It is a React app written in TypeScript (strict) in `dashboard/`, compiled into the single self-contained
 `dashboard/dashboard.html` (works offline, no CDN). The built file is committed, so you only
-need Node.js and [pnpm](https://pnpm.io/) if you change the dashboard:
+need Node.js 26 (the current LTS, pinned in `.nvmrc`; `nvm use` picks it up) and
+[pnpm](https://pnpm.io/) if you change the dashboard:
 
 ```bash
 cd dashboard
