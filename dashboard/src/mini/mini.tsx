@@ -5,7 +5,7 @@
 // other window. Other browsers get a small popup window (it stays open, but not on top).
 // Either way the window is same-origin and empty: the app copies its styles into it and renders
 // the numbers there with a React portal, from the same live feed, so nothing extra is fetched.
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { fmtT, nz } from '../util/ride';
 import type { LiveValues, RideState } from '../types/feed';
@@ -21,7 +21,7 @@ export const useMiniWindow = () => useSyncExternalStore(subscribe, getWin, () =>
 interface DocumentPip { requestWindow(opts: { width: number; height: number }): Promise<Window> }
 const docPip = () => (window as Window & { documentPictureInPicture?: DocumentPip }).documentPictureInPicture;
 
-const SIZE = { width: 460, height: 120 };   // one row of four numbers; the user can resize it
+const SIZE = { width: 520, height: 130 };   // one row of four numbers; the user can resize it
 let unloadHooked = false;
 
 export async function openMini() {
@@ -70,22 +70,27 @@ export interface MiniProps {
   live: LiveValues | null | undefined;
 }
 
+// Each cell sizes its number to fit itself (container query units), so all four numbers stay
+// whole at any window size: --chars is how wide the number and its unit are, in digits.
 const MiniCell = ({ k, label, value, unit }: { k: string; label: string; value: string; unit?: string }) => (
-  <div className={'mini-cell ' + k}>
+  <div className={'mini-cell ' + k} style={{ '--chars': Math.max(value.length, 3) + (unit ? 1.4 : 0) } as CSSProperties}>
     <div className="mini-label">{label}</div>
     <div className="mini-value">{value}{unit && <span className="mini-unit">{unit}</span>}</div>
   </div>
 );
 
+// Speed and cadence of 0 are real readings (stopped); a dash means no data. Heart rate 0 is no data.
+const num = (v: number | null | undefined, digits = 0, zero = true) =>
+  (nz(v) && (zero ? v >= 0 : v > 0) ? v.toFixed(digits) : '–');
+
 export function MiniView({ mode, paused, seconds, live }: MiniProps) {
-  const n = (v: number | null | undefined, digits = 0) => (nz(v) && v > 0 ? v.toFixed(digits) : '–');
   const timeLabel = paused ? 'Paused' : mode === 'finished' ? 'Finished' : 'Time';
   return (
     <main className={'mini ' + mode + (paused ? ' paused' : '')}>
       <MiniCell k="time" label={timeLabel} value={mode === 'ready' ? '0:00' : fmtT(seconds)} />
-      <MiniCell k="speed" label="Speed" unit="km/h" value={n(live?.speed_kmh, 1)} />
-      <MiniCell k="hr" label="HR" unit="bpm" value={n(live?.heart_rate_bpm)} />
-      <MiniCell k="cad" label="Cadence" unit="rpm" value={n(live?.cadence_rpm)} />
+      <MiniCell k="speed" label="Speed" unit="km/h" value={num(live?.speed_kmh, 1)} />
+      <MiniCell k="hr" label="HR" unit="bpm" value={num(live?.heart_rate_bpm, 0, false)} />
+      <MiniCell k="cad" label="Cadence" unit="rpm" value={num(live?.cadence_rpm)} />
     </main>
   );
 }

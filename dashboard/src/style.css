@@ -794,26 +794,26 @@ button.primary kbd, button.start kbd { background: rgba(19, 23, 26, .12); border
 html.mini-doc, html.mini-doc body { height: 100%; }
 html.mini-doc body { border-top: 0; overflow: hidden; }
 html.mini-doc body::before { display: none; }
-.mini { height: 100%; display: grid; grid-template-columns: minmax(0, 1.35fr) repeat(3, minmax(0, 1fr)); gap: 6px; padding: 6px;
+/* wide window: one row; squarer: two by two; tall and narrow: one column */
+.mini { height: 100%; display: grid; grid-template-columns: minmax(0, 1.25fr) repeat(3, minmax(0, 1fr)); gap: 6px; padding: 6px;
         border-top: 3px solid transparent; }
+@media (max-aspect-ratio: 2/1) { .mini { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-aspect-ratio: 3/5) { .mini { grid-template-columns: minmax(0, 1fr); } }
 .mini.recording { border-top-color: var(--critical); }
 .mini.paused { border-top-color: var(--warning); }
-.mini-cell { min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 4px 10px;
-             border-radius: 14px; background: var(--glass); border: 1px solid var(--rim); }
+.mini-cell { min-width: 0; min-height: 0; overflow: hidden; container-type: size; display: flex; flex-direction: column;
+             justify-content: center; padding: 2px 8px; border-radius: 12px; background: var(--glass); border: 1px solid var(--rim); }
 .mini-cell.speed { background: color-mix(in oklab, var(--speed) 16%, var(--glass)); }
 .mini-cell.hr { background: color-mix(in oklab, var(--hr) 16%, var(--glass)); }
 .mini-cell.cad { background: color-mix(in oklab, var(--cadence) 16%, var(--glass)); }
-.mini-label { font-size: clamp(10px, min(3vw, 13vh), 15px); font-weight: 600; color: var(--text-secondary);
+.mini-label { font-size: clamp(9px, min(13cqw, 18cqh), 15px); font-weight: 600; color: var(--text-secondary);
               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mini-unit { font-size: max(.34em, 10px); font-weight: 500; color: var(--text-secondary); margin-left: 3px; letter-spacing: 0; }
 .mini.paused .time .mini-label { color: var(--warning); }
-.mini-value { font-size: min(6.4vw, 50vh); font-weight: 650; line-height: 1.05; letter-spacing: -.025em;
+/* a digit is about .6em wide: chars × .6 × size fits the cell's width, and the number its height */
+.mini-value { font-size: min(calc(155cqw / var(--chars)), 62cqh); font-weight: 650; line-height: 1.05; letter-spacing: -.025em;
               font-variant-numeric: tabular-nums; white-space: nowrap; }
-@media (max-aspect-ratio: 2/1) {
-  .mini { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mini-label { font-size: clamp(10px, min(5vw, 6vh), 16px); }
-  .mini-value { font-size: min(13vw, 24vh); }
-}
+.mini-unit { font-size: .38em; font-weight: 500; color: var(--text-secondary); margin-left: 2px; letter-spacing: 0; }
+
 /* ---- heart-rate zones: Settings list and the Heart rate tile (hr/) */
 .hrz { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; max-width: 560px; }
 .hrz li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 92px; align-items: center; gap: 10px;
