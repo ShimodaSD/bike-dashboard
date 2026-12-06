@@ -864,6 +864,7 @@ button.bl-template small { color: var(--text-muted); font-size: 12.5px; font-wei
 .bl-preview polygon { stroke: var(--page); stroke-width: 0; }
 .bl-preview .free { fill: var(--grid); }
 .bl-preview .z1 { fill: var(--z1); } .bl-preview .z2 { fill: var(--z2); } .bl-preview .z3 { fill: var(--z3); }
+.bl-preview .bpm { fill: var(--hr); } .bl-preview .kmh { fill: var(--speed); }
 .bl-preview .z4 { fill: var(--z4); } .bl-preview .z5 { fill: var(--z5); } .bl-preview .z6 { fill: var(--z6); }
 .bl-total { position: absolute; top: 6px; right: 12px; font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .bl-blocks { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
