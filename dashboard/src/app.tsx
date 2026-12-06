@@ -837,7 +837,7 @@ export function App() {
       {WEB && <WebNotice />}
       {!online && <div className="offline" role="alert">The dashboard lost contact with the logger.
         If it was stopped, start it again with <b>Start X2Max</b>. Retrying…</div>}
-      {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }}
+      {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }} builder={{ ftp, setWo }}
                                  ftpTest={{ ftpStatus, ftp, setFtp, recording: mode === 'recording', startArmed: testArmed, onStart: startTest }} />
       : page === 'rides' ? <PastRides rider={{ ftp, kg, sex, hrZones: hrZ }} coach={online ? status.coach : undefined} garmin={!WEB} />
       : page === 'devices' ? <section className="page" aria-labelledby="devices-h">
