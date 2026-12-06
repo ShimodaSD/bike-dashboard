@@ -23,7 +23,8 @@ const fmtDay = (local: string | null) => {
   return Number.isNaN(+d) ? local : d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
-export function PastRides({ rider, coach }: { rider: Rider; coach?: CoachStatus }) {
+// garmin: false in the website build (no logger to ask Garmin): only a ride file from this computer.
+export function PastRides({ rider, coach, garmin = true }: { rider: Rider; coach?: CoachStatus; garmin?: boolean }) {
   const [list, setList] = useState<List>({ state: 'idle' });
   const [picked, setPicked] = useState<Picked | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
@@ -48,6 +49,13 @@ export function PastRides({ rider, coach }: { rider: Rider; coach?: CoachStatus 
       })
       .catch((e: unknown) => settle({ id: r.id, state: 'error', msg: e instanceof Error ? e.message : 'The ride could not be read.' }));
   };
+
+  if (!garmin) return (
+    <section className="page past" aria-labelledby="past-h">
+      <PageHead id="past-h" title="Past rides">Review a ride file from this computer: a .FIT you downloaded here, or one from Garmin, Strava or Zwift.</PageHead>
+      <div className="panel past-list"><ReviewFile rider={rider} coach={coach} /></div>
+    </section>
+  );
 
   return (
     <section className="page past" aria-labelledby="past-h">

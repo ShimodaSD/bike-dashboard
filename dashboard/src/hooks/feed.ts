@@ -1,9 +1,11 @@
-// Live feed from the logger (Server-Sent Events), as an external store read with useSyncExternalStore.
-// The EventSource opens with the first subscriber and closes with the last; changing the rate
+// Live feed from the logger (Server-Sent Events), or from this tab's browser engine in the website build
+// (backend/api.ts), as an external store read with useSyncExternalStore.
+// The feed opens with the first subscriber and closes with the last; changing the rate
 // reopens it. The ride history can be hours long, so it is one array that grows in place and
 // `version` bumps on each change (components that need it memoize on `version`).
 import { useCallback, useSyncExternalStore } from 'react';
-import type { FeedEvents, LiveValues, Sample, Status } from '../types/feed';
+import type { LiveValues, Sample, Status } from '../types/feed';
+import { openFeed } from '../backend/api';
 
 const RECENT_MS = 6000;                  // instant numbers kept for 3 s / 5 s power
 
@@ -22,48 +24,43 @@ export interface FeedSnapshot {
   recent: RecentPower[];
 }
 
-// addEventListener for one SSE event, with its JSON payload parsed and typed.
-function on<K extends keyof FeedEvents>(src: EventSource, event: K, fn: (data: FeedEvents[K]) => void) {
-  src.addEventListener(event, e => fn(JSON.parse((e as MessageEvent<string>).data)));
-}
-
 function createFeed() {
   const hist: Sample[] = [], recent: RecentPower[] = [];
   let snap: FeedSnapshot = { hist, laps: [0], status: {}, online: true, version: 0, preview: null, now: null, recent };
   const listeners = new Set<() => void>();
-  let es: EventSource | null = null, rate: number | null = null;
+  let closeFeed: (() => void) | null = null, rate: number | null = null;
 
   const set = (patch: Partial<FeedSnapshot>) => { snap = { ...snap, ...patch }; listeners.forEach(l => l()); };
 
   function open() {
-    const src = new EventSource(rate ? `/events?live=${rate}` : '/events');
-    es = src;
-    on(src, 'live', v => {
-      const at = Date.now();
-      recent.push({ at, p: v.power_w });
-      while (recent.length && at - recent[0].at > RECENT_MS) recent.shift();
-      set({ now: { ...v, at } });
+    closeFeed = openFeed(rate ?? 0, {
+      live: v => {
+        const at = Date.now();
+        recent.push({ at, p: v.power_w });
+        while (recent.length && at - recent[0].at > RECENT_MS) recent.shift();
+        set({ now: { ...v, at } });
+      },
+      init: d => {
+        hist.length = 0; hist.push(...d.history);
+        set({ laps: d.laps, status: d.status, online: true, version: snap.version + 1 });
+      },
+      sample: s => {
+        if (s.t === hist.length) { hist.push(s); set({ version: snap.version + 1 }); }
+        else if (s.t > hist.length) { close(); open(); }        // missed samples: resync via init
+      },
+      preview: p => set({ preview: p }),
+      laps: laps => set({ laps, version: snap.version + 1 }),
+      status: status => set({ status }),
+      error: () => { if (snap.online) set({ online: false }); },
     });
-    on(src, 'init', d => {
-      hist.length = 0; hist.push(...d.history);
-      set({ laps: d.laps, status: d.status, online: true, version: snap.version + 1 });
-    });
-    on(src, 'sample', s => {
-      if (s.t === hist.length) { hist.push(s); set({ version: snap.version + 1 }); }
-      else if (s.t > hist.length) { close(); open(); }        // missed samples: resync via init
-    });
-    on(src, 'preview', p => set({ preview: p }));
-    on(src, 'laps', laps => set({ laps, version: snap.version + 1 }));
-    on(src, 'status', status => set({ status }));
-    src.onerror = () => { if (snap.online) set({ online: false }); };  // EventSource retries by itself; init clears this
   }
-  function close() { if (es) { es.close(); es = null; } }
+  function close() { if (closeFeed) { closeFeed(); closeFeed = null; } }
 
   return {
     get: () => snap,
     subscribe(r: number, cb: () => void) {
       listeners.add(cb);
-      if (!es || r !== rate) { close(); rate = r; open(); }
+      if (!closeFeed || r !== rate) { close(); rate = r; open(); }
       return () => { listeners.delete(cb); if (!listeners.size) close(); };
     },
   };

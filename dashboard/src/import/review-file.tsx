@@ -35,8 +35,8 @@ export function ReviewFile({ rider, coach }: { rider: Rider; coach?: CoachStatus
   const ride = loaded.state === 'done' ? loaded.ride : null;
   return (
     <section className="review-file">
-      <p className="help">Pick a ride you already did: a <b>.fit</b> from this logger, Garmin, Wahoo or Zwift
-        (Strava: <i>Export original</i>), a <b>.tcx</b> or <b>.gpx</b>, or a ride CSV from this logger.
+      <p className="help">Pick a ride you already did: a <b>.fit</b> from this dashboard, Garmin, Wahoo or Zwift
+        (Strava: <i>Export original</i>), a <b>.tcx</b> or <b>.gpx</b>, or a ride CSV from this dashboard.
         It is read on this computer only. Nothing is uploaded or saved, and the ride on the dashboard isn't changed.</p>
       <div className="inline">
         <label className={'btn' + (ride ? '' : ' primary')}>

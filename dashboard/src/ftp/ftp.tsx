@@ -12,7 +12,8 @@ import { fmtT } from '../util/ride';
 import type { FtpResult, FtpStatus, FtpStep, FtpTestRun, RideState, Sample } from '../types/feed';
 import type { Workout } from '../types/workout';
 
-const post = (path: string) => fetch(path, { method: 'POST' }).catch(() => {});
+import { send as post } from '../backend/api';
+import { WEB } from '../backend/mode';
 const PRESS = typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches ? 'Tap' : 'Click';
 
 export const startFtpTest = (ftp: number, kg: number | null = null) =>
@@ -182,7 +183,7 @@ export function FtpTestSettings({ ftpStatus, ftp, setFtp, recording, startArmed,
         {startArmed ? `${PRESS} again to start` : 'Start FTP test'}</button>
     </div>
     <p className="help">{recording ? 'Finish the ride first. The test is a ride of its own.'
-      : startArmed ? 'Starting clears the finished ride from the screen. Its files stay in the ride folder.'
+      : startArmed ? (WEB ? 'Starting replaces the finished ride. Download its .FIT first to keep it.' : 'Starting clears the finished ride from the screen. Its files stay in the ride folder.')
       : <>About {mins} min: warm-up, 5 min hard, easy, then <b>20 min as hard as you can hold</b>. FTP = 95 % of the 20 min average. Starts recording.</>}</p>
     <FtpGuide />
     {results.length > 0 && <ul className="ftp-history" aria-label="FTP test results">
