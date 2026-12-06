@@ -34,6 +34,7 @@
   --done-tint: #13230f;
   --done-text: #8fd78a;
   --focus: #7fb2f0;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23c3c2b7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   /* power zones: one clearly different colour per zone (the grey -> blue -> green -> yellow ->
      orange -> red -> purple order riders know), so a zone change reads at arm's length */
   --z1: #8b9099; --z2: #3987e5; --z3: #2fae68; --z4: #e8bd2c;
@@ -78,7 +79,7 @@ button, a.btn, label.btn { display: inline-flex; align-items: center; justify-co
 button:hover, a.btn:hover, label.btn:hover, select:hover { border-color: var(--text-muted); }
 /* own chevron with room on the right (the native one sits against the edge) */
 select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 38px;
-         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23c3c2b7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+         background-image: var(--chevron);
          background-repeat: no-repeat; background-position: right 14px center; background-size: 12px 8px; }
 button:disabled { opacity: .45; cursor: default; }
 button.primary, a.btn.primary { background: var(--action); border-color: var(--action); color: #fff; font-weight: 600; }
@@ -727,6 +728,11 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 button, select, input, a.btn, label.btn { border-radius: 999px; background: var(--glass-2); border-color: var(--rim); }
 input { border-radius: 12px; }
 button:hover, a.btn:hover, label.btn:hover, select:hover { background: var(--glass-3); border-color: var(--rim); }
+/* the pill "background" shorthand above wiped the select chevron, so dropdowns read as plain labels: put it back */
+select, select:hover { background-image: var(--chevron); background-repeat: no-repeat;
+                       background-position: right 14px center; background-size: 12px 8px; }
+button:active:not(:disabled), a.btn:active, label.btn:active, select:active { transform: scale(.97); }
+button, a.btn, label.btn, select { transition: transform .08s; }
 button.primary, a.btn.primary, button.start, .seg button.on, .dial-quick button.on, .feel-quick.on {
   background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
 button.primary:hover, a.btn.primary:hover, button.start:hover { background: #d9f58a; border-color: #d9f58a; }
