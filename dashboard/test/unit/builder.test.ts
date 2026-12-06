@@ -40,6 +40,33 @@ describe('blocks to steps', () => {
   });
 });
 
+describe('heart-rate and speed targets', () => {
+  it('heart rate: one bpm per step, ramps in steps of about a minute, no power', () => {
+    const d = convertUnit(sweet(), 'bpm', 200);
+    expect(d.blocks[1]).toMatchObject({ onP: 165, offP: 125, reps: 3, onDur: 600 });   // times kept
+    const wo = toWorkout(d);
+    const warm = wo.segs.filter(s => s.name === 'Warm-up');
+    expect(warm.map(s => [s.dur, s.hr])).toEqual([[60, 110], [60, 113], [60, 117], [60, 120], [60, 123], [60, 127], [60, 130], [60, 133], [60, 137], [60, 140]]);
+    expect(wo.segs.find(s => s.name === 'Interval 1/3')).toMatchObject({ hr: 165, lo: null, hi: null, dur: 600 });
+    expect(wo.total).toBe(toWorkout(sweet()).total);
+    expect(draftProblem({ ...d, blocks: [{ ...d.blocks[1], onP: 250 }] })).toBe('Block 1 (Intervals): The effort heart rate must be between 40 and 220 bpm.');
+  });
+
+  it('speed reads back from the .zwo', () => {
+    const d = convertUnit(sweet(), 'kmh', 200);
+    d.blocks[0].dur = 130;                                             // 2 steps: 65 s + 65 s
+    const built = toWorkout(d), back = parseWorkout(toZwo(d, 200), 'x.zwo');
+    expect(built.segs.slice(0, 2).map(s => [s.dur, s.spd])).toEqual([[65, 20], [65, 27]]);
+    expect(back.segs.map(s => [s.dur, s.spd ?? null, s.lo])).toEqual(built.segs.map(s => [s.dur, s.spd ?? null, s.lo]));
+    expect(toZwo(d, 200)).toContain('speed targets, which Zwift ignores');
+  });
+
+  it('back to power starts from fresh power targets', () => {
+    const d = convertUnit(convertUnit(sweet(), 'bpm', 200), 'pct', 200);
+    expect(d.blocks[1]).toMatchObject({ onP: 105, offP: 55, onDur: 600 });
+  });
+});
+
 describe('limits', () => {
   it('names the first block with a problem', () => {
     const d = sweet();

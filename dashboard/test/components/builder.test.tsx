@@ -61,6 +61,18 @@ describe('workout builder', () => {
     expect(screen.getByLabelText('Power, Steady (block 2)')).toHaveValue(68);
   });
 
+  it('plans by heart rate', async () => {
+    const { user, setWo } = setup();
+    await user.click(screen.getByRole('button', { name: /Endurance 45 min/ }));
+    await user.click(screen.getByRole('button', { name: 'Heart rate' }));
+    const hr = screen.getByLabelText('Heart rate, Steady (block 2)');
+    expect(hr).toHaveValue(145);
+    await user.clear(hr); await user.type(hr, '138');
+    await user.click(screen.getByRole('button', { name: 'Use this workout' }));
+    const wo = setWo.mock.calls[0][0]!;
+    expect(wo.segs.find(s => s.name === 'Steady')).toMatchObject({ hr: 138, lo: null, dur: 1800 });
+  });
+
   it('saves, closes, edits and deletes a saved workout', async () => {
     const { user, setWo } = setup();
     await user.click(screen.getByRole('button', { name: /VO2 max/ }));
