@@ -487,8 +487,9 @@ interface HeroProps {
   now: LiveNow | null; recent: RecentPower[]; smooth: number; paused: boolean; targets: TileTargets;
   lapFlash?: number;                                // a lap just started: "Lap N started" in the Ride time tile
   hrZones?: HrZone[] | null;                        // heart-rate zones (null: not set in Settings)
+  noTrainer?: boolean;                              // Start is Connect trainer
 }
-function Hero({ hist, laps, st, ftp, preview, mode, now, recent, smooth, paused, targets, lapFlash = 0, hrZones: hz = null }: HeroProps) {
+function Hero({ hist, laps, st, ftp, preview, mode, now, recent, smooth, paused, targets, lapFlash = 0, hrZones: hz = null, noTrainer = false }: HeroProps) {
   const done = mode === 'finished' && hist.length > 0;
   const fresh = now && Date.now() - now.at < FRESH_MS;
   const live: LiveValues[] = fresh ? [now] : mode === 'recording' && !paused ? hist : preview ? [preview] : [];
@@ -520,7 +521,7 @@ function Hero({ hist, laps, st, ftp, preview, mode, now, recent, smooth, paused,
       </Tile>
       <Tile className={'time ' + mode + (paused ? ' paused' : '')} label="Ride time" badge={timeBadge}
             value={mode === 'ready' ? '0:00' : fmtT(hist.length)}
-            sub={mode === 'ready' ? 'Press Start to record' : paused ? 'Timer stopped · press Resume' : `moving ${fmtT(st.moving)}`}>
+            sub={mode === 'ready' ? (noTrainer ? 'Connect a trainer to record' : 'Press Start to record') : paused ? 'Timer stopped · press Resume' : `moving ${fmtT(st.moving)}`}>
         {mode === 'recording' && <div className={'lapnow' + (lapFlash ? ' flash' : '')} aria-label="Current lap">
           {lapFlash ? <b className="lapflash">Lap {lapFlash} started</b> : <b>Lap {laps.length}</b>}<span>{fmtT(lapRows.length)}</span><span>{r0(lapAvg)} W avg</span></div>}
       </Tile>
@@ -645,8 +646,11 @@ interface RideStripProps {
   onDownload: (...to: string[]) => void;
   onFtpTest?: () => void;                           // Start FTP test (ready state)
   ftpTest?: boolean;                                // this ride is an FTP test
+  noTrainer?: boolean;                              // no trainer: the ride can't start until one connects
 }
-export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownload, onFtpTest, ftpTest }: RideStripProps) {
+// Shown in place of the preview line, and under a finished ride, while Start is Connect trainer.
+const NO_TRAINER = 'No trainer connected. Connect one to start the ride.';
+export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownload, onFtpTest, ftpTest, noTrainer }: RideStripProps) {
   const dir = ride.dir ? `${ride.dir}/` : 'the ride folder';
   let cls = 'ready', body: ReactNode;
   if (ride.state === 'recording') {
@@ -673,9 +677,14 @@ export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownloa
       <span className={'hint' + (used.length ? '' : ' next')}>{used.length
         ? <>Downloaded {ride.fit}. Drag it into the upload page to finish.</>
         : <>Not on Strava or Garmin yet. <b>Send to…</b> downloads the .FIT and opens the upload page: drag the file in.</>}</span>
+      {noTrainer && <span className="warn">{NO_TRAINER}</span>}
       {startArmed && <span className="warn">{WEB ? 'Starting again replaces this ride. Download the .FIT first to keep it.' : `Starting again clears these buttons. The file stays in ${dir}`}</span>}</>;
   } else if (ride.state === 'finished') {
-    body = <span>Ride finished. Nothing was recorded.</span>;
+    body = <><span>Ride finished. Nothing was recorded.</span>{noTrainer && <span className="warn">{NO_TRAINER}</span>}</>;
+  } else if (noTrainer) {
+    cls = 'ready no-trainer';
+    body = <><span className="badge no-trainer">No trainer</span>
+      <span>Connect a trainer to start the ride. Nothing can be recorded without one.</span></>;
   } else {
     body = <><span className="badge">Preview</span>
       <span>Live numbers only. Nothing is saved until you press <b>Start</b>.</span>
@@ -861,7 +870,7 @@ export function App() {
                                         liveRate={liveRate} setLiveRate={setLiveRate} onCsv={() => exportCsv(hist)} canCsv={hist.length > 0}
                                         recording={mode === 'recording'} />
       : <div className="live">
-      <RideStrip ride={ride} seconds={hist.length} startArmed={startArmed} lapFlash={lapFlash}
+      <RideStrip ride={ride} seconds={hist.length} startArmed={startArmed} lapFlash={lapFlash} noTrainer={noTrainer}
                  sent={sent || NOT_SENT} onDownload={markSent} ftpTest={testing}
                  onFtpTest={ftpStatus && online ? startTest : undefined} />
       {ftpStatus && ftpRun && mode !== 'ready' && <FtpTestBand ftpStatus={ftpStatus} hist={hist} mode={mode} ftp={ftp} setFtp={setFtp} />}
@@ -871,7 +880,7 @@ export function App() {
       {mode === 'finished' && hist.length > 0 && <RideReview hist={hist} st={st} ftp={ftp} workout={wo} woStart={0} ftpTest={!!ftpRun}
                                                                    coach={online ? status.coach : undefined} laps={laps} source="live"
                                                                    kg={rideKg} kgFrom={ride.kg != null ? 'ride' : 'settings'} sex={sex} hrZones={hrZ} />}
-      <Hero hist={hist} laps={laps} st={st} ftp={ftp} preview={mode === 'recording' && !paused ? null : preview} mode={mode}
+      <Hero noTrainer={noTrainer} hist={hist} laps={laps} st={st} ftp={ftp} preview={mode === 'recording' && !paused ? null : preview} mode={mode}
             now={now} recent={recent} smooth={powerSmooth} paused={paused} targets={targets} lapFlash={lapFlash} hrZones={hrZ} />
       <Stats hist={hist} st={st} ftp={ftp} kg={rideKg} more={more} setMore={setMore} mode={mode} />
       <section className="main">

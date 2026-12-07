@@ -188,6 +188,7 @@ input[aria-invalid=true] { border-color: var(--critical); }
 .badge.rec { color: #fff; background: var(--critical); border-color: var(--critical); }
 .badge.rec::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #fff; }
 .badge.done { color: var(--done-text); border-color: #2c5a25; background: transparent; }
+.badge.no-trainer { color: var(--warning); border-color: var(--warning); background: transparent; }
 /* no blinking: the REC label, red frame and red top edge carry the state, and nothing animates while riding */
 .banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;
           padding: 8px 14px; border-radius: 10px; background: var(--surface-1);
@@ -570,6 +571,7 @@ label.btn.primary { background: var(--action); border-color: var(--action); colo
 .badge.paused { color: #1a1a19; background: var(--warning); border-color: var(--warning); }
 .hero .time.paused { border-color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning); }
 .strip.rec.paused { background: var(--surface-1); border-color: var(--warning); color: var(--text-primary); }
+.strip.no-trainer { border-color: var(--warning); }
 header .controls button.pause.on { border-color: var(--warning); color: var(--warning); }
 .tile .label { flex-wrap: wrap; }
 .tile .label .tgt { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--text-secondary);
@@ -686,7 +688,7 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 .workout, .climb { padding: 12px 18px; }
 .climb.on { padding-bottom: 14px; }
 .strip { border-radius: 999px; padding: 8px 10px 8px 16px; min-height: 52px; }
-.strip.done, .strip.rec.paused { border-radius: var(--r-card); }
+.strip.done, .strip.rec.paused, .strip.no-trainer { border-radius: var(--r-card); }
 .strip.rec { background: color-mix(in oklab, var(--critical) 22%, var(--glass)); }
 .strip.done { background: color-mix(in oklab, var(--good) 16%, var(--glass)); border-color: var(--rim); }
 .tile .label, .charts .head h2, .side h2, .chart .title { font-weight: 600; color: var(--text-secondary); }

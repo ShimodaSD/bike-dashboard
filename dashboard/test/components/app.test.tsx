@@ -133,6 +133,8 @@ describe('recording', () => {
   it('with no trainer, Start is Connect trainer and opens Devices (button and S key)', async () => {
     const user = await renderApp(status({ state: 'off', connected: false, device: null }));
     expect(screen.queryByRole('button', { name: /^Start(?! FTP)/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('No trainerConnect a trainer to start the ride.');
+    expect(screen.getByText('Connect a trainer to record')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /^Connect trainer/ }));
     await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
     expect(window.location.hash).toBe('#devices');
@@ -150,6 +152,7 @@ describe('recording', () => {
     act(() => { latestStream().emit('status', status()); });
     expect(screen.queryByRole('button', { name: /^Connect trainer/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Start(?! FTP)/ })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Nothing is saved until you press Start');
   });
 
   it('a ride keeps recording on other pages: Live shows the time, the ride keys still work', async () => {
