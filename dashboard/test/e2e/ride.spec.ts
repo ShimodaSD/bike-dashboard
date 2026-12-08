@@ -1,6 +1,9 @@
 // A demo ride from start to finish in a real browser, against the real logger (--demo).
 import { expect, test, type Page } from '@playwright/test';
+import { failOnCspViolations } from '../csp';
 import { join } from 'node:path';
+
+failOnCspViolations(test);
 
 const WORKOUTS = join(import.meta.dirname, '../../../workouts');
 
@@ -14,8 +17,12 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 // A tab in the page bar under the header.
+// Waits until the tab is current: the page change runs inside a View Transition, so the old page
+// stays in the DOM for a frame after the click.
 async function openPage(page: Page, name: string) {
-  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: new RegExp(`^${name}`) }).click();
+  const tab = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: new RegExp(`^${name}`) });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-current', 'page');
 }
 
 const rideTime = (page: Page) => page.locator('.tile.time .value');

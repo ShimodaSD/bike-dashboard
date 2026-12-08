@@ -1,6 +1,9 @@
 // The website build in a real browser: a demo ride (?demo) from start to finish, with no logger.
 // The trainer and watch are simulated in the page, as the logger's --demo does.
 import { expect, test, type Page } from '@playwright/test';
+import { failOnCspViolations } from '../csp';
+
+failOnCspViolations(test);
 
 const rideTime = (page: Page) => page.locator('.tile.time .value');
 const strip = (page: Page) => page.locator('.strip');

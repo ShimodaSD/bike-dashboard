@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import type { SeriesKey } from '../types/feed';
 import type { OffKind, PlanPoint, Segment, Workout, WorkoutAt } from '../types/workout';
+import { parseXml } from '../util/xml';
 
 const BEEP_GAP_MS = 15000;     // at most one beep every 15 s
 const BEEP_AFTER_MS = 7000;    // only once off target for longer than this without a break
@@ -20,13 +21,13 @@ export function parseWorkout(text: string, fileName: string): Workout {
   const ext = (fileName.split('.').pop() || '').toLowerCase();
   const segs = ext === 'zwo' ? parseZwo(text) : parseErg(text, ext === 'erg' ? 'w' : 'ftp');
   if (!segs.length) throw new Error('No workout steps found in this file.');
-  const title = (ext === 'zwo' && new DOMParser().parseFromString(text, 'text/xml').querySelector('workout_file > name')?.textContent?.trim())
+  const title = (ext === 'zwo' && parseXml(text, 'text/xml').querySelector('workout_file > name')?.textContent?.trim())
     || fileName.replace(/\.[^.]+$/, '');
   return { name: title, segs, total: segs.reduce((t, s) => t + s.dur, 0) };
 }
 
 function parseZwo(text: string): Segment[] {
-  const doc = new DOMParser().parseFromString(text, 'text/xml');
+  const doc = parseXml(text, 'text/xml');
   const w = doc.querySelector('workout');
   if (!w) throw new Error('This .zwo file has no <workout> section.');
   const num = (el: Element, a: string) => { const v = parseFloat(el.getAttribute(a) ?? ''); return Number.isFinite(v) ? v : null; };

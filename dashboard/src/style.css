@@ -302,10 +302,13 @@ td .now { font-size: 11px; font-weight: 600; color: var(--rec-text); margin-left
 .offline { background: var(--rec-tint); border: 1px solid var(--critical); color: var(--text-primary);
            padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
 
-@media (max-width: 1100px) {
+/* Layout follows the space the page actually has (the .wrap container), not the window:
+   1060 / 780 px of content are the old 1100 / 820 px windows minus .wrap's side padding. */
+.wrap { container: app / inline-size; }
+@container app (max-width: 1060px) {
   .main { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 820px) {
+@container app (max-width: 780px) {
   .devices { grid-template-columns: minmax(0, 1fr); }
   .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
           grid-template-areas: "power power" "time cad" "speed hr"; }
@@ -565,7 +568,7 @@ label.btn.primary { background: var(--action); border-color: var(--action); colo
 .past-result { min-width: 0; scroll-margin-top: 12px; }
 .past-empty { margin: 0; padding: 40px 16px; text-align: center; color: var(--text-muted);
               border: 1px dashed var(--border); border-radius: 12px; }
-@media (max-width: 820px) { .past-grid { grid-template-columns: minmax(0, 1fr); } }
+@container app (max-width: 780px) { .past-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------------- pause (#24) and workout targets on the live tiles (#26) */
 .badge.paused { color: #1a1a19; background: var(--warning); border-color: var(--warning); }
@@ -901,3 +904,36 @@ button.bl-template small { color: var(--text-muted); font-size: 12.5px; font-wei
 .bl-saved-act { margin-left: auto; display: inline-flex; gap: 4px; }
 /* More stats beside the tiles: a normal-height pill (stretched to tile height it read as a blank tile) */
 .stats:not(.more) .more-btn { align-self: center; }
+
+/* ================= text wrapping: titles in balanced lines, help text without a lone last word */
+h1, h2, h3, .page-head h2 { text-wrap: balance; }
+.help, .note, .banner, .web-notice, .offline, .strip .hint, .strip .warn { text-wrap: pretty; }
+
+/* ================= reduce motion: the system setting turns off movement that isn't needed to read
+   the page. The armed bar stays, frozen full, so a button still shows it is armed. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; scroll-behavior: auto !important; }
+  button.armed::after { animation: none; }
+  button:active:not(:disabled), a.btn:active, label.btn:active, select:active { transform: none; }
+}
+
+/* ================= high contrast (Windows contrast themes, forced colors): the browser swaps every
+   colour for a few system ones and drops backgrounds and shadows. The bits whose colour is the
+   information (status dots, zone bars, chart keys) keep it; states shown by a fill get a system
+   colour or a border instead. */
+@media (forced-colors: active) {
+  .dot, .nav-rec, .key, .zonebar span, .tiz .r .bar i, .vol-bar i, .hrz li, .bl-preview, .wo-profile { forced-color-adjust: none; }
+  .zonebar span.on, .zonebar.hr span.on { outline: 2px solid CanvasText; outline-offset: 1px; }
+  .nav a[aria-current=page] { border-bottom: 2px solid Highlight; }
+  .seg button.on, .dial-quick button.on, .feel-quick.on, button.primary, a.btn.primary, button.start {
+    background: Highlight; color: HighlightText; border-color: Highlight; forced-color-adjust: none; }
+  .switch .knob { border: 1px solid ButtonText; }
+  .switch .knob::after { background: ButtonText; forced-color-adjust: none; }
+  .switch.on .knob { background: Highlight; forced-color-adjust: none; }
+  .switch.on .knob::after { background: HighlightText; }
+  button.armed::after { background: ButtonText; forced-color-adjust: none; }
+  .hero .tile.off, .workout.off { border-width: 3px; }
+}
+
+/* ================= page change (hooks/route.ts): a short cross-fade where View Transitions exist */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .15s; }

@@ -7,6 +7,7 @@
 // Every format comes out as the same 1 Hz samples the live feed sends, so the review and the
 // ride maths run unchanged. Nothing is uploaded: the file is read here.
 import type { Sample } from '../types/feed';
+import { parseXml } from '../util/xml';
 
 export interface RideFile {
   name: string;
@@ -191,7 +192,7 @@ const numIn = (el: Element, ...names: string[]) => {
   return null;
 };
 function xml(text: string) {
-  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  const doc = parseXml(text);
   if (doc.getElementsByTagName('parsererror').length) throw new Error('This file could not be read (broken XML).');
   return doc;
 }
