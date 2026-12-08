@@ -400,16 +400,19 @@ function DeviceRow({ d, choice }: { d: FoundDevice; choice: Partial<Record<Devic
   );
 }
 
+// A short Bluetooth scan when the Devices panel appears (a tab, a link, back / forward or the automatic
+// open). A ref callback, stable at module level, so it runs once per mount and not on every render.
+const scanOnOpen = (node: HTMLElement | null) => { if (node) post('/devices/scan'); };
+
 export function Devices({ status, recording }: { status: Partial<Status>; recording: boolean }) {
   const scan: Partial<ScanStatus> = status.scan || {};
   const choice = status.devices || {};
   const [showOther, setShowOther] = useState(false);
-  useEffect(() => { post('/devices/scan'); }, []);   // a short Bluetooth scan while the page is open (it mounts on open)
   const scanning = scan.state === 'scanning';
   const found = scan.found || [];
   const main = found.filter(d => d.kind !== 'other'), other = found.filter(d => d.kind === 'other');
   return (
-    <section className="devices">
+    <section className="devices" ref={scanOnOpen}>
       <div className="slots">
         <Slot role="trainer" status={status} recording={recording} />
         <Slot role="hr" status={status} recording={recording} />
