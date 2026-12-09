@@ -7,6 +7,7 @@ import { Settings } from '../../src/app';
 import { Train } from '../../src/train/train';
 import type { Workout } from '../../src/types/workout';
 import { HR_DEFAULT, type HrSettings } from '../../src/hr/zones';
+import { VOICE_DEFAULT, type VoiceSettings } from '../../src/voice/cues';
 
 const posted = () => vi.mocked(fetch).mock.calls.map(c => c[0]);
 
@@ -17,9 +18,10 @@ function Harness({ recording = false, canCsv = true, onCsv = () => {} }) {
   const [wo, setWo] = useState<Workout | null>(null), [sound, setSound] = useState(true);
   const [sex, setSex] = useState<'m' | 'f'>('m');
   const [hr, setHr] = useState<HrSettings>(HR_DEFAULT);
+  const [voice, setVoice] = useState<VoiceSettings>(VOICE_DEFAULT);
   return <>
     <Settings ftp={ftp} setFtp={setFtp} kg={kg} setKg={setKg} sex={sex} setSex={setSex} smooth={smooth} setSmooth={setSmooth}
-              liveRate={liveRate} setLiveRate={setLiveRate} onCsv={onCsv} canCsv={canCsv} recording={recording} hr={hr} setHr={setHr} />
+              liveRate={liveRate} setLiveRate={setLiveRate} onCsv={onCsv} canCsv={canCsv} recording={recording} hr={hr} setHr={setHr} voice={voice} setVoice={setVoice} />
     <Train workout={{ wo, setWo, sound, setSound }} />
     <output data-testid="saved">{JSON.stringify({ ftp, kg, smooth, liveRate, wo: wo?.name ?? null, steps: wo?.segs.length, sound, hr })}</output>
   </>;
