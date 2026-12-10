@@ -49,3 +49,9 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((cur: T) 
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- `initial` is a constant per key
   return [value, set];
 }
+
+// The stored value outside React (a click handler that needs a setting no component passed down).
+export function readStored<T>(key: string, initial: T): T {
+  const v = read(key);
+  return v === undefined ? initial : (v as T);
+}

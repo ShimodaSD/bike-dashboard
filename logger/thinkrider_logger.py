@@ -83,11 +83,11 @@ from trainer_control import TrainerControl, DemoControl, CONTROL_POINT  # noqa: 
 from ftp_test import FtpTests  # noqa: E402 (logger/)
 import workout_store  # noqa: E402 (logger/)
 from coach import Coach, CoachError  # noqa: E402 (logger/)
-from garmin_rides import GarminError  # noqa: E402 (logger/)
+from garmin_rides import GarminError, same_ride  # noqa: E402 (logger/)
 from env import load_env  # noqa: E402 (logger/)
 import fec  # noqa: E402 (logger/)
-from media_control import MediaControl, DemoMedia  # noqa: E402 (logger/)
 from keep_awake import KeepAwake  # noqa: E402 (logger/)
+import training_log  # noqa: E402 (logger/)
 
 
 # --------------------------------------------------------------------------
@@ -356,7 +356,7 @@ DECODED_FIELDS = [
 # --------------------------------------------------------------------------
 SESSION_FIELDS = ["t", "timestamp_utc", "lap", "power_w", "cadence_rpm",
                   "speed_kmh", "heart_rate_bpm", "distance_m", "energy_kj", "grade_pct"]
-CSV_FIELDS = SESSION_FIELDS + ["weight_kg"]   # session_1hz.csv: + the rider's weight (blank if not set)
+CSV_FIELDS = SESSION_FIELDS + ["weight_kg", "ftp_w"]   # session_1hz.csv: + the rider's weight and FTP (blank if not set)
 
 
 class Live:
@@ -367,7 +367,7 @@ class Live:
         self.clients = set()           # asyncio.Queue per dashboard tab
         self.status = {"state": "starting", "connected": False, "device": None,
                        "hr": {"state": "off", "device": None},
-                       "ride": {"state": "ready", "n": 0, "fit": None, "paused": False, "kg": None,
+                       "ride": {"state": "ready", "n": 0, "fit": None, "paused": False, "kg": None, "ftp": None,
                                 "dir": os.path.basename(os.path.abspath(out_dir))}}
         self.trainer_address = None
         self.distance_m = 0.0
@@ -387,15 +387,16 @@ class Live:
         self.ftp_tests = None          # FtpTests: guided FTP test and its saved results
         self.workout = None            # WorkoutStore: the loaded workout, shared by every browser
         self.coach = None              # Coach: optional Claude evaluation of a ride (coach.py)
-        self.media = None              # MediaControl / DemoMedia: the Mac's music (media_control.py)
+        self.log = None                # TrainingLog: summaries of the rides in rides/ (training_log.py)
 
     # -- ride control (Start / Finish buttons) ------------------------------
     @property
     def recording(self):
         return self.status["ride"]["state"] == "recording"
 
-    def start_ride(self, kg=None):
-        """kg: the rider's weight from the dashboard, saved with the ride (CSV + .FIT)."""
+    def start_ride(self, kg=None, ftp=None):
+        """kg: the rider's weight from the dashboard, saved with the ride (CSV + .FIT).
+        ftp: the dashboard's FTP, saved in the CSV so the training log knows the ride's load."""
         if self.recording:
             return
         n = self.status["ride"]["n"] + 1
@@ -409,7 +410,7 @@ class Live:
         self.sess_w = csv.DictWriter(self.sess_f, fieldnames=CSV_FIELDS)
         self.sess_w.writeheader()
         self.status["ride"] = {**self.status["ride"], "state": "recording", "n": n, "fit": None,
-                               "paused": False, "kg": kg}
+                               "paused": False, "kg": kg, "ftp": ftp}
         if self.ftp_tests:
             self.ftp_tests.on_ride_start()
         print(f"Ride {n} started")
@@ -585,7 +586,7 @@ class Live:
             "grade_pct": self.control.current_grade() if self.control else None,
         }
         self.history.append(s)
-        self.sess_w.writerow({**s, "weight_kg": self.status["ride"].get("kg")})
+        self.sess_w.writerow({**s, "weight_kg": self.status["ride"].get("kg"), "ftp_w": self.status["ride"].get("ftp")})
         self.sess_f.flush()
         self.broadcast("sample", s)
         if self.ftp_tests:
@@ -660,6 +661,15 @@ def rider_kg(params):
     except (ValueError, OverflowError):
         return None
     return kg if 30 <= kg <= 200 else None
+
+
+def rider_ftp(params):
+    """?ftp= from the dashboard: the rider's FTP in W, or None if missing or implausible."""
+    try:
+        ftp = round(finite(params.get("ftp", "")))
+    except (ValueError, OverflowError):
+        return None
+    return ftp if 50 <= ftp <= 600 else None
 
 
 def finite(text):
@@ -755,10 +765,6 @@ async def handle_http(reader, writer, live: Live):
                     raise ValueError
             except (KeyError, ValueError, OverflowError):
                 body, code = b"bad request", "400 Bad Request"
-        elif path == "/media" and method == "POST" and live.media:
-            ok = await live.media.press(params.get("do", ""))
-            body, ctype = (b"ok", "text/plain") if ok else (b"not available", "text/plain")
-            code = "200 OK" if ok else "400 Bad Request"
         elif path == "/quit" and method == "POST" and live.quit:
             print("Stop pressed on the dashboard")
             live.quit()
@@ -767,7 +773,7 @@ async def handle_http(reader, writer, live: Live):
             live.clear()
             body, ctype, code = b"ok", "text/plain", "200 OK"
         elif path in ("/start", "/finish") and method == "POST":
-            live.start_ride(rider_kg(params)) if path == "/start" else live.finish_ride()
+            live.start_ride(rider_kg(params), rider_ftp(params)) if path == "/start" else live.finish_ride()
             body, ctype, code = b"ok", "text/plain", "200 OK"
         elif path == "/ride/weight" and method == "POST":
             ok = live.set_ride_kg(rider_kg(params))
@@ -814,6 +820,28 @@ async def handle_http(reader, writer, live: Live):
                 body, ctype, code = json.dumps({"error": str(e)}).encode(), "application/json", "503 Service Unavailable"
             except ValueError:
                 body, ctype, code = json.dumps({"error": "Bad activity id."}).encode(), "application/json", "400 Bad Request"
+        elif path == "/log" and live.log:
+            # Past rides page: the training log (training_log.py)
+            rides = await asyncio.to_thread(live.log.rides)
+            tests = live.ftp_tests.results if live.ftp_tests else []      # for older rides' FTP (Ask Claude reads it here)
+            body, ctype, code = json.dumps({"rides": rides, "ftp_tests": tests}).encode(), "application/json", "200 OK"
+        elif path == "/log/ride.csv" and live.log:
+            src = live.log.csv_path(params.get("id"))
+            if src:
+                with open(src, "rb") as fh:
+                    body = fh.read()
+                ctype, code = "text/csv", "200 OK"
+            else:
+                body, ctype, code = b"no such ride", "text/plain", "404 Not Found"
+        elif path == "/log/garmin" and live.log and live.coach:
+            # Garmin cycling activities from the last year that weren't recorded here
+            try:
+                rows = await asyncio.to_thread(live.coach.garmin.rides, 100, params.get("refresh") == "1")
+                local = await asyncio.to_thread(live.log.rides)
+                result, code = {"rides": training_log.garmin_only(rows, local, same_ride)}, "200 OK"
+            except GarminError as e:
+                result, code = {"error": str(e)}, "503 Service Unavailable"
+            body, ctype = json.dumps(result).encode(), "application/json"
         elif path == "/workout" and method == "POST" and live.workout:
             # Load (JSON body from the dashboard) or remove (empty body) the workout
             try:
@@ -1239,6 +1267,8 @@ DEVICES_FILE = os.path.join(APP_DIR, "devices.json")
 FTP_TESTS_FILE = os.path.join(APP_DIR, "ftp_tests.json")    # FTP test results (ftp_test.py)
 TRAINER_FILE = os.path.join(APP_DIR, "trainer.json")        # climb feel (trainer_control.py)
 WORKOUT_FILE = os.path.join(APP_DIR, "workout.json")        # the loaded workout (workout_store.py)
+LOG_FILE = os.path.join(APP_DIR, "training_log.json")       # ride summaries (training_log.py)
+RIDES_DIR = os.path.join(ROOT, "rides")
 
 ROLES = ("trainer", "hr")
 KIND_ORDER = {"trainer": 0, "hr": 1, "other": 2}
@@ -1660,8 +1690,9 @@ async def main_async(args):
     live.workout = workout_store.WorkoutStore(live, WORKOUT_FILE, demo=args.demo)
     load_env(os.path.join(ROOT, ".env"))       # ANTHROPIC_API_KEY, GARMIN_API_KEY
     live.coach = Coach()
-    live.media = DemoMedia(live) if args.demo else MediaControl(live)
-    live.media.start()
+    live.log = training_log.TrainingLog(RIDES_DIR, LOG_FILE, live)
+    if args.demo:
+        training_log.mark_demo(args.out)          # simulated rides stay out of the training log
     live.status["coach"] = live.coach.status()
     t0 = time.monotonic()
     awake = KeepAwake()
@@ -1724,7 +1755,6 @@ async def main_async(args):
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await live.control.close()        # trainer back to 0 %, control released
-        await live.media.close()
         awake.close()
         await devices.close()
         server.close()

@@ -186,6 +186,18 @@ test('every page fits the screen, with all its tabs in view', async ({ page }) =
   }
 });
 
+test('Past rides shows the training log from the logger, without demo rides', async ({ page, request }) => {
+  const res = await request.get('/log');
+  expect(res.ok()).toBe(true);
+  const { rides } = await res.json() as { rides: { demo?: boolean }[] };
+  expect(rides.every(r => !r.demo)).toBe(true);
+  await openPage(page, 'Past rides');
+  const log = page.getByRole('region', { name: 'Training log' });
+  await expect(log).toBeVisible();
+  await expect(log.getByText(/^Fitness$/)).toBeVisible();
+  await expect(page.getByLabel('FTP for older rides')).toHaveValue('tests');
+});
+
 test('other websites cannot drive the logger', async ({ request }) => {
   const res = await request.post('/start', { headers: { Origin: 'https://evil.example' } });
   expect(res.status()).toBe(403);

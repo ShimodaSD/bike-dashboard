@@ -13,6 +13,7 @@ logger/               thinkrider_logger.py: Bluetooth, recording, .FIT, web serv
                       ftp_test.py: the guided FTP test and its saved results
                       fec.py: Tacx FE-C over Bluetooth (control for Tacx trainers without FTMS)
                       coach.py: Ask Claude; garmin_rides.py: Garmin Personal API; env.py: .env keys
+                      training_log.py: one summary per ride in rides/, for the training log
 dashboard/            dashboard.html (built, served by the logger) and its React + TypeScript source in src/
   src/types/          the logger's SSE payloads (feed.ts) and the workout model (workout.ts)
   src/workout/        workout files: reading .zwo / .erg / .mrc, step targets, off-target beep
@@ -22,7 +23,8 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   src/review/         Ride review, its summary for Claude and Ask Claude
   src/voice/          spoken cues: what to say when (cues.ts), the browser's voice (speak.ts), Settings › Voice
   src/import/         reading ride files (.fit / .tcx / .gpx / CSV) for a review
-  src/past/           Past rides page (#rides): your last 10 Garmin rides, pick one to review
+  src/past/           Past rides page (#rides): the training log and every ride, pick one to review
+  src/log/            training log: ride load, fitness / fatigue / form, power curve, its chart
   src/backend/        which build this is (mode.ts) and the one way the pages talk to their backend (api.ts)
   src/web/            the website build's engine: Web Bluetooth, recording, trainer control, FTP test, .FIT
   web-dist/           index.html, the website build (pnpm build:web; not committed)
@@ -32,7 +34,8 @@ dashboard/            dashboard.html (built, served by the logger) and its React
 tests/                logger tests (pytest); helpers/ has the fake Bluetooth, a .FIT reader and an HTTP client
 workouts/             test workouts: power, heart rate, cadence and speed targets (load them in Settings)
 rides/                your recordings, one folder per run (not committed)
-config/               devices.json (your trainer / HR pick) and ftp_tests.json (FTP test results),
+config/               devices.json (your trainer / HR pick), ftp_tests.json (FTP test results),
+                      training_log.json (ride summaries, rebuilt from rides/ when missing),
                       kept on this computer (not committed)
 ```
 
@@ -92,7 +95,7 @@ don't have this repo, such as a friend with a Tacx.
 Trainer control (climbs and ERG), workouts, the FTP test, laps, pause, heart-rate zones and the ride
 review work as on the Mac. FTP, weight, climb feel and FTP results are kept in that browser. The ride in
 progress is kept there too: if the tab closes mid-ride, it comes back finished, ready to resume or
-download. What needs the Mac isn't there: the music remote, Ask Claude, Garmin rides and keeping the
+download. What needs the Mac isn't there: Ask Claude, Garmin rides and keeping the
 computer awake with `caffeinate` (the screen still stays on while the page is open).
 `?demo` at the end of the address rides a simulated trainer and watch.
 
@@ -166,7 +169,7 @@ same point of its step and the off-target beep stays quiet. **Resume** carries o
 marks the pause so Strava shows the right moving time. Before Start the dashboard shows live numbers but saves nothing. Use `--autostart` to record straight away.
 
 Each run is saved to `rides/x2max_YYYYMMDD_HHMMSS/`: `ride_<date>_<time>.fit` (one per ride),
-`session_1hz.csv`, `decoded.csv`, `raw_packets.csv` and `gatt_dump.json`. Ctrl+C in the
+`session_1hz.csv` (with your weight and FTP in each row), `decoded.csv`, `raw_packets.csv` and `gatt_dump.json`. Ctrl+C in the
 middle of a ride still saves the `.fit`. To rebuild the `.fit` files from the saved CSVs
 (`session_1hz.csv` -> `ride.fit`, `session_1hz_2.csv` -> `ride_2.fit`, ...):
 `uv run logger/thinkrider_logger.py --fit-from rides/x2max_YYYYMMDD_HHMMSS`.
@@ -199,19 +202,6 @@ Garmin Connect**: it downloads the `.fit` and opens the site's upload page in a 
 where you drag the file in (Strava: [strava.com/upload/select](https://www.strava.com/upload/select),
 Garmin: Import Data). There is no automatic upload: Strava's API needs a paid subscription.
 
-## Music
-
-**Music** (or the M key) on the dashboard opens a small remote: play / pause, previous, next and
-volume for whatever plays on the Mac running the logger: YouTube Music in a browser tab, Spotify
-or Music. It works from a phone too. The logger presses the Mac's media keys
-(`logger/media_control.py`), so there is no account or API key. The Spotify and Music apps also
-show the song that is playing.
-
-- The first time Spotify or Music is controlled, macOS asks to let **Terminal** control it: allow it.
-- For YouTube Music in a browser, allow **Terminal** under System Settings › Privacy & Security ›
-  Accessibility (it lets the logger press the media keys), then restart the logger. The panel
-  says when this is missing.
-
 ## Dashboard
 
 `dashboard/dashboard.html` is served by the script at http://localhost:8000 (or the next free port). It shows power
@@ -222,16 +212,33 @@ after Finish it shows the ride's summary and a **Ride review**: what kind of rid
 heart-rate drift against power on steady rides, pacing, how much of a workout was on target and
 which steps missed, and a hint when a best 20 min says your FTP is set too low. It is worked
 out in the browser from the ride, your FTP and the loaded workout; nothing is sent anywhere.
-**Past rides** (on the Preview strip, or Settings › Past rides; the page is `#rides`) gives the same
-review for a ride you already did. With `GARMIN_API_KEY` set, **Load my last 10 rides** lists your
-last 10 bike rides from Garmin Connect; pick one and the logger downloads its original `.fit` from
-Garmin, then the review (and Ask Claude) appear next to the list. Or open **Or review a ride file
-from this computer** and pick a `.fit` (this logger, Garmin, Wahoo, Zwift, Strava's Export
-original), a `.tcx`, a `.gpx` with power, or this logger's `session_1hz.csv`. Files are read in the
-browser and nothing is saved; the trainer doesn't need to be on.
+**Past rides** (on the Preview strip, or Settings › Past rides; the page is `#rides`) starts with your
+**training log**, worked out from every ride recorded here and, with `GARMIN_API_KEY` set, your Garmin
+bike rides outdoors (a Garmin ride that is one of these, uploaded, counts once):
+
+- **Fitness, fatigue and form today**, with what they mean (fresh, neutral, building, overreaching).
+  Fitness is your daily training load (TSS) averaged over about six weeks, fatigue over the last
+  week, and form is yesterday's fitness minus fatigue.
+- **The last 90 days** as a chart (hover or use the arrow keys for any day, or **Show as table**).
+- **Power curve**: your best 5 s, 1 min, 5 min, 20 min and 60 min in the last 6 weeks and ever. When
+  your best 20 minutes says your FTP is set too low, it offers **Use** (nothing changes until you press it).
+
+A ride's load comes from its normalized power and FTP. Every ride now saves the FTP it was ridden
+with; for older rides pick **FTP for older rides**: from your FTP test history (the result in effect
+that day, else today's FTP, marked *est.*) or one you choose. Rides without power use heart rate and
+your threshold heart rate (Settings › Heart rate zones; 90 % of max if only that is set), Garmin rides
+Garmin's own TSS. Rides under 5 minutes and `--demo` rides are left out. The logger reads `rides/`
+once and keeps a summary per ride in `config/training_log.json`.
+
+Under it, **Rides** lists them all, newest first: pick one for the same review as a finished ride
+(the logger downloads a Garmin ride's original `.fit`). Or open **Or review a ride file from this
+computer** and pick a `.fit` (this logger, Garmin, Wahoo, Zwift, Strava's Export original), a `.tcx`,
+a `.gpx` with power, or this logger's `session_1hz.csv`. Files are read in the browser and nothing
+is saved; the trainer doesn't need to be on. The website build has no logger, so it has no training
+log, only the file review.
 **Ask Claude for a coach's review** (under the Ride review, optional) sends the ride's summary to
 Claude, with your last six weeks of Garmin activities and last week's sleep and HRV when Garmin is set
-up, and shows a coach's take: what went well, what to work on, your training load and the next
+up, and your training log (fitness, fatigue, form and the last six weeks of rides), and shows a coach's take: what went well, what to work on, your training load and the next
 session. Nothing is sent until you press it. Set it up in a `.env` file in the repo root (gitignored):
 
 ```
@@ -346,7 +353,8 @@ sends: change both together.
 The script talks to the page over `GET /events` (Server-Sent Events: `init`,
 `sample`, `preview`, `live`, `status`, `laps`; `/events?live=2` caps `live` at 2/s), `POST /start`, `/finish`, `/lap`, `/clear`, `/quit`,
 `POST /devices/scan`, `/devices/use?role=trainer|hr&address=..&name=..`,
-`/devices/off?role=..`, `/ftp-test/start?ftp=..`, `/ftp-test/cancel`, `/ftp-test/delete?id=..` and `GET /ride.fit`. POSTs from other
+`/devices/off?role=..`, `/ftp-test/start?ftp=..`, `/ftp-test/cancel`, `/ftp-test/delete?id=..`, `GET /ride.fit`,
+and for the training log `GET /log`, `/log/ride.csv?id=..` and `/log/garmin`. POSTs from other
 sites are refused (the Origin must match, and the Host must be localhost, an IP address or a
 `.local` name).
 

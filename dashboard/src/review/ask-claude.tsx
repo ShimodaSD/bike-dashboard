@@ -5,15 +5,18 @@
 import { useState } from 'react';
 import type { CoachResult, CoachStatus, CoachVerdict } from '../types/coach';
 import type { RideSummary } from './summary';
+import { trainingLogNow } from '../log/context';
 
 type Ask = { state: 'idle' } | { state: 'asking' } | { state: 'error'; msg: string } | { state: 'done'; res: CoachResult };
 
 const VERDICT: Record<CoachVerdict, string> = { great: 'Great ride', good: 'Good ride', mixed: 'Mixed ride', tough: 'Tough ride' };
 
-async function askCoach(summary: RideSummary): Promise<CoachResult> {
+async function askCoach(summary: RideSummary, garmin: boolean): Promise<CoachResult> {
+  const training_log = await trainingLogNow(garmin);          // fitness, fatigue, form and the last weeks (null: not available)
   let res: Response;
   try {
-    res = await fetch('/coach', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(summary) });
+    res = await fetch('/coach', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify(training_log ? { ...summary, training_log } : summary) });
   } catch {
     throw new Error('The dashboard lost contact with the logger.');
   }
@@ -26,7 +29,7 @@ export function AskClaude({ coach, summary }: { coach: CoachStatus; summary: () 
   const [ask, setAsk] = useState<Ask>({ state: 'idle' });
   const go = () => {
     setAsk({ state: 'asking' });
-    askCoach(summary()).then(res => setAsk({ state: 'done', res }), (e: unknown) =>
+    askCoach(summary(), coach.garmin).then(res => setAsk({ state: 'done', res }), (e: unknown) =>
       setAsk({ state: 'error', msg: e instanceof Error ? e.message : 'Something went wrong.' }));
   };
 
@@ -36,7 +39,8 @@ export function AskClaude({ coach, summary }: { coach: CoachStatus; summary: () 
 
   if (ask.state === 'done') return <CoachCard res={ask.res} garmin={coach.garmin} />;
 
-  const what = coach.garmin ? 'this ride\'s summary and your recent Garmin activities, sleep and HRV' : 'this ride\'s summary';
+  const what = coach.garmin ? 'this ride\'s summary, your training log and your recent Garmin activities, sleep and HRV'
+    : 'this ride\'s summary and your training log';
   return (
     <div className="ac-ask">
       <button className="primary" onClick={go} disabled={ask.state === 'asking'} aria-busy={ask.state === 'asking'}>

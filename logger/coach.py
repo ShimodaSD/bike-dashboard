@@ -41,6 +41,13 @@ You get JSON with:
   weeks of activities, newest first, all sports (TSS / IF only where Garmin had power); "sleep" and
   "hrv" = daily sleep and heart-rate-variability summaries for the last week, as Garmin reports them.
   Use sleep and HRV to judge recovery, and say so when they suggest the rider was tired.
+- "training_log" (when the rider's computer has it): "today" = fitness (42-day weighted average of
+  daily training load), fatigue (7-day) and form (yesterday's fitness minus fatigue) with its band
+  (rested, fresh, neutral, productive, overreaching), and "rides" = the last six weeks of rides on
+  the trainer and on Garmin with their load (TSS) and how it was worked out ("how": saved / test /
+  fixed FTP, "current" = estimated with today's FTP, "hr" = from heart rate, "garmin" = Garmin's own).
+  Use it to judge training load and recovery: it is the rider's own log, prefer it to recounting
+  Garmin's activities, and treat estimated loads as rough.
 
 Write the review the rider will read on a phone between sessions:
 - Ground every claim in the numbers you were given. Don't invent data, and say so when something
@@ -114,7 +121,9 @@ class Coach:
             raise CoachError("No ride to evaluate.")
         client = self.client()
         garmin, note = self.garmin_context(payload["ride"].get("start"))
+        log = payload.get("training_log") if isinstance(payload.get("training_log"), dict) else None
         data = {"ride": payload["ride"], "local_review": payload.get("local_review"), "garmin": garmin,
+                "training_log": log,
                 "today": datetime.now().strftime("%Y-%m-%d %A")}
         try:
             resp = client.beta.messages.create(

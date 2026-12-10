@@ -2,7 +2,7 @@
 //   GET  /events  Server-Sent Events: init, sample, preview, status, laps,
 //                 live (instant numbers on every trainer packet; ?live=2 caps it at 2/s)
 //   POST /lap     start a new lap
-//   POST /start?kg=, /finish   begin / end a recorded ride (kg: rider weight, saved with the ride)
+//   POST /start?ftp=&kg=, /finish   begin / end a recorded ride (FTP and weight are saved with the ride)
 //   POST /ride/weight?kg=   weight changed in Settings while recording
 //   POST /pause?on=1|0     pause / resume the ride in progress (timer and workout stop)
 //   POST /devices/scan, /devices/use|search|off?role=trainer|hr   device panel
@@ -12,7 +12,6 @@
 //   POST /quit    stop the logger
 //   GET  /ride.fit  the finished ride (or the ride so far)
 //
-//   POST /media?do=playpause|next|previous|volup|voldown   the Mac's music (music/music-panel.tsx)
 //
 // Pop out (mini/mini.tsx): ride time, speed, heart rate and cadence in a small always-on-top window.
 //
@@ -46,9 +45,8 @@ import { FtpTestBand, protocolWorkout, startFtpTest, testProgress } from './ftp/
 import { useVoiceCues } from './voice/voice';
 import { VoiceSettingsPanel, useVoiceSettings } from './voice/voice-settings';
 import type { VoiceSettings } from './voice/cues';
-import { MusicButton, MusicPanel } from './music/music-panel';
 import { MiniButton, MiniPortal } from './mini/mini';
-import type { DeviceChoice, DeviceKind, DeviceRole, FoundDevice, HrState, HrStatus, LiveValues, RideState,
+import type { DeviceChoice, DeviceKind, DeviceRole, FoundDevice, FtpResult, HrState, HrStatus, LiveValues, RideState,
   RideStatus, Sample, ScanStatus, Status, TrainerState } from './types/feed';
 import type { Workout } from './types/workout';
 import { WEB } from './backend/mode';
@@ -125,9 +123,9 @@ interface Actions {
 }
 interface HeaderProps {
   status: Partial<Status>; ride: Partial<RideStatus>; act: Actions; page: Route; onNavigate: () => void;
-  music?: ReactNode;                    // the Music button, first in the ride buttons (the dock on a phone)
+  tools?: ReactNode;                    // the Pop out button, first in the ride buttons
 }
-export function Header({ status, ride, act, page, onNavigate, music }: HeaderProps) {
+export function Header({ status, ride, act, page, onNavigate, tools }: HeaderProps) {
   const devicesOpen = page === 'devices';
   const recording = ride.state === 'recording';
   const [col, txt, short] = (status.state && STATUS[status.state]) || ['--text-muted', () => status.state || 'Connecting…', 'Connecting…'];
@@ -143,7 +141,7 @@ export function Header({ status, ride, act, page, onNavigate, music }: HeaderPro
         <span className="sr-only">Open Devices</span>
       </a>
       <div className="controls">
-        {music}
+        {tools}
         {recording ? <>
           <button className="primary lap" onClick={act.lap} aria-keyshortcuts="L">Lap <Kbd k="L" /></button>
           <button className={'pause' + (act.paused ? ' on' : '')} onClick={act.pause} aria-keyshortcuts="P"
@@ -301,7 +299,7 @@ export function Settings({ ftp, setFtp, kg, setKg, sex, setSex, onCsv, canCsv, s
           <p className="help">Garmin watch heart rate: turn on <b>Broadcast Heart Rate</b> on the watch.
             Close Zwift and the trainer’s app (ThinkRider, Tacx Training) first: the trainer and the watch accept one connection at a time.
             <span className="keys"> Keys, on any page: <Kbd k="S" /> start, <Kbd k="L" /> lap, <Kbd k="P" /> pause / resume, <Kbd k="F" /> twice to finish,
-            <Kbd k="−" /> <Kbd k="+" /> grade (Trainer control on){WEB ? '' : <>, <Kbd k="M" /> music</>}.</span></p>
+            <Kbd k="−" /> <Kbd k="+" /> grade (Trainer control on).</span></p>
         </div>
       </section>
     </section>
@@ -723,6 +721,7 @@ function exportCsv(hist: Sample[]) {
 // Phones and tablets get the battery-saver live rate by default. Read once, like PRESS.
 const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 const NOT_SENT: Sent = { fit: null, to: [] };
+const NO_FTP_RESULTS: FtpResult[] = [];
 const LAP_FLASH_S = 3;                               // "Lap N started" for the lap's first seconds
 
 export function App() {
@@ -757,10 +756,6 @@ export function App() {
   const [voice, setVoice] = useVoiceSettings();
   const [ftpHide] = useStored('ftpHideLive', false);
   const [sent, setSent] = useStored<Sent | null>('sent', NOT_SENT);   // which buttons were used for which .fit
-  const [musicOpen, setMusicOpen] = useState(false);
-  const toggleMusic = () => setMusicOpen(o => !o);
-  // closed from inside the panel: focus back on the Music button (the panel is hidden now)
-  const closeMusic = () => { setMusicOpen(false); document.querySelector<HTMLButtonElement>('.music-btn')?.focus(); };
 
   // The page is the URL hash, except on first start: with no trainer remembered yet (or its search
   // turned off) Devices shows in place of Live until a tab is pressed, the hash changes or a ride
@@ -817,7 +812,7 @@ export function App() {
     finish: () => pressFinish(() => post('/finish')),
     start: () => {
       setAutoDevices(false); goLive();                  // a new ride: back to the live numbers
-      const start = () => post(`/start${kg ? `?kg=${kg}` : ''}`);
+      const start = () => post(`/start?ftp=${Math.round(ftp)}${kg ? `&kg=${kg}` : ''}`);   // both saved with the ride
       return unsaved ? pressStart(start) : start();
     },
   };
@@ -850,7 +845,6 @@ export function App() {
     else if (key === 'f' && mode === 'recording') act.finish();
     else if (key === 'p' && mode === 'recording') act.pause();
     else if (key === 's' && mode !== 'recording') (act.connect ?? act.start)();
-    else if (key === 'm' && !WEB) toggleMusic();
     else controlKey(e, ctl);
   });
   useEffect(() => {
@@ -885,14 +879,15 @@ export function App() {
   return (
     <div className="wrap">
       <Header status={status} ride={ride} act={act} page={page} onNavigate={onNavigate}
-              music={<>{!TOUCH && <MiniButton />}{!WEB && <MusicButton open={musicOpen} onToggle={toggleMusic} />}</>} />
+              tools={!TOUCH && <MiniButton />} />
       <Nav page={page} recording={mode === 'recording'} paused={paused} seconds={hist.length} onNavigate={onNavigate} />
       {WEB && <WebNotice />}
       {!online && <div className="offline" role="alert">The dashboard lost contact with the logger.
         If it was stopped, start it again with <b>Start X2Max</b>. Retrying…</div>}
       {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }} builder={{ ftp, setWo }}
                                  ftpTest={{ ftpStatus, ftp, setFtp, recording: mode === 'recording', startArmed: testArmed, onStart: startTest }} />
-      : page === 'rides' ? <PastRides rider={{ ftp, kg, sex, hrZones: hrZ }} coach={online ? status.coach : undefined} garmin={!WEB} />
+      : page === 'rides' ? <PastRides rider={{ ftp, kg, sex, hrZones: hrZ }} coach={online ? status.coach : undefined} garmin={!WEB}
+                                     log={{ setFtp, results: status.ftp?.results ?? NO_FTP_RESULTS, hr: hrSet }} />
       : page === 'devices' ? <section className="page" aria-labelledby="devices-h">
           <PageHead id="devices-h" title="Devices">The trainer and a heart-rate source. Close Zwift and the trainer’s app (ThinkRider, Tacx Training) first: each device takes one connection at a time.</PageHead>
           {WEB ? <WebDevices status={status} recording={mode === 'recording'} /> : <Devices status={status} recording={mode === 'recording'} />}
@@ -924,7 +919,6 @@ export function App() {
         </div>
       </section>
       </div>}
-      {musicOpen && <MusicPanel media={status.media} onClose={closeMusic} />}
       <MiniPortal mode={mode} paused={paused} seconds={hist.length}
                   live={fresh ? now : mode === 'recording' && !paused ? last : preview} />
     </div>
