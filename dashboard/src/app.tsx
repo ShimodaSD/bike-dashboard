@@ -2,7 +2,7 @@
 //   GET  /events  Server-Sent Events: init, sample, preview, status, laps,
 //                 live (instant numbers on every trainer packet; ?live=2 caps it at 2/s)
 //   POST /lap     start a new lap
-//   POST /start?kg=, /finish   begin / end a recorded ride (kg: rider weight, saved with the ride)
+//   POST /start?ftp=&kg=, /finish   begin / end a recorded ride (FTP and weight are saved with the ride)
 //   POST /ride/weight?kg=   weight changed in Settings while recording
 //   POST /pause?on=1|0     pause / resume the ride in progress (timer and workout stop)
 //   POST /devices/scan, /devices/use|search|off?role=trainer|hr   device panel
@@ -817,7 +817,7 @@ export function App() {
     finish: () => pressFinish(() => post('/finish')),
     start: () => {
       setAutoDevices(false); goLive();                  // a new ride: back to the live numbers
-      const start = () => post(`/start${kg ? `?kg=${kg}` : ''}`);
+      const start = () => post(`/start?ftp=${Math.round(ftp)}${kg ? `&kg=${kg}` : ''}`);   // both saved with the ride
       return unsaved ? pressStart(start) : start();
     },
   };

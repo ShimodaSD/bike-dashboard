@@ -44,14 +44,14 @@ describe('Start and Finish', () => {
     const user = await renderApp();
     expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Nothing is saved until you press Start');
     await user.click(screen.getByRole('button', { name: /^Start/ }));
-    expect(posted()).toContain('/start');
+    expect(posted()).toContain('/start?ftp=200');
   });
 
   it('Start sends the weight from Settings, so it is saved with the ride', async () => {
     localStorage.setItem('x2max.kg', '72.5');
     const user = await renderApp();
     await user.click(screen.getByRole('button', { name: /^Start/ }));
-    expect(posted()).toContain('/start?kg=72.5');
+    expect(posted()).toContain('/start?ftp=200&kg=72.5');
   });
 
   it('Finish needs a second press, not a double tap, within 4 s', async () => {
@@ -83,14 +83,14 @@ describe('Start and Finish', () => {
     expect(posted()).toContain('/finish');
     latestStream().emit('status', status());
     await user.keyboard('s');
-    expect(posted()).toContain('/start');
+    expect(posted()).toContain('/start?ftp=200');
   });
 
   it('keys typed into a field are not shortcuts', async () => {
     const user = await renderApp();
     await openPage(user, 'Settings');
     await user.type(screen.getByLabelText('Weight'), 's');
-    expect(posted()).not.toContain('/start');
+    expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
   });
 });
 
@@ -127,7 +127,7 @@ describe('recording', () => {
     await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
     expect(window.location.hash).toBe('');
     expect(screen.getByTestId('charts')).toBeInTheDocument();
-    expect(posted()).toContain('/start');
+    expect(posted()).toContain('/start?ftp=200');
   });
 
   it('with no trainer, Start is Connect trainer and opens Devices (button and S key)', async () => {
@@ -138,12 +138,12 @@ describe('recording', () => {
     await user.click(screen.getByRole('button', { name: /^Connect trainer/ }));
     await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
     expect(window.location.hash).toBe('#devices');
-    expect(posted()).not.toContain('/start');
+    expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
     window.location.hash = '';
     await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
     await user.keyboard('s');
     expect(window.location.hash).toBe('#devices');
-    expect(posted()).not.toContain('/start');
+    expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
   });
 
   it('Connect trainer turns back into Start once the trainer connects', async () => {
@@ -268,17 +268,17 @@ describe('finished', () => {
     expect(screen.getByRole('link', { name: 'Send to Strava (done)' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Download .FIT (done)' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Start new ride/ }));
-    expect(posted()).toContain('/start');            // downloaded: no second press needed
+    expect(posted()).toContain('/start?ftp=200');            // downloaded: no second press needed
   });
 
   it('Start over a ride that was never downloaded asks twice', async () => {
     const user = await renderApp(finished(), ride(Array(90).fill(200)));
     await user.click(screen.getByRole('button', { name: /Start new ride/ }));
-    expect(posted()).not.toContain('/start');
+    expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
     expect(screen.getByText(/Starting again clears these buttons/)).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(600));
     await user.click(screen.getByRole('button', { name: /again to start/ }));
-    expect(posted()).toContain('/start');
+    expect(posted()).toContain('/start?ftp=200');
   });
 
   it('nothing recorded', async () => {
