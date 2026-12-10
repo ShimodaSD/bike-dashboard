@@ -937,3 +937,17 @@ h1, h2, h3, .page-head h2 { text-wrap: balance; }
 
 /* ================= page change (hooks/route.ts): a short cross-fade where View Transitions exist */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .15s; }
+
+/* Settings › Voice: switches like Trainer control's; the cues as a list of borderless switch rows */
+.settings .switch { min-height: var(--tap); }
+.settings .switch > span:not(.knob) { font-size: 14px; }
+.voice-cues { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 16px; }
+.settings .switch.row { justify-content: flex-start; padding: 6px 8px 6px 2px; min-height: 40px; border-color: transparent; background: transparent;
+                        font-weight: 500; color: var(--text-secondary); white-space: normal; text-align: left; border-radius: 12px; }
+.settings .switch.row:hover:not(:disabled) { background: var(--glass-2); }
+.settings .switch.row.on { color: var(--text-primary); }
+/* the dropdown keeps to its column: long voice names are cut, not spilled over Speed */
+.voice-pick select { width: 100%; max-width: 100%; text-overflow: ellipsis; overflow: hidden; }
+.voice-pick .inline { flex-wrap: nowrap; }
+.settings .voice-rate input[type=range] { width: 140px; min-height: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.voice-rate span { min-width: 3ch; font-variant-numeric: tabular-nums; }

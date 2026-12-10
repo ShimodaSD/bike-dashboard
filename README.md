@@ -20,6 +20,7 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   src/ftp/            FTP test: start button, test band, result and saved results
   src/util/           ride maths: zones, NP, TSS, lap stats
   src/review/         Ride review, its summary for Claude and Ask Claude
+  src/voice/          spoken cues: what to say when (cues.ts), the browser's voice (speak.ts), Settings › Voice
   src/import/         reading ride files (.fit / .tcx / .gpx / CSV) for a review
   src/past/           Past rides page (#rides): your last 10 Garmin rides, pick one to review
   src/backend/        which build this is (mode.ts) and the one way the pages talk to their backend (api.ts)
@@ -254,6 +255,18 @@ a few milliseconds; recording and the charts stay at one sample per second. **Se
 Power number** switches between instant power and a 3 s / 5 s average. **Live updates**
 is instant on a computer and capped at 2 updates a second on a phone or tablet to save
 its battery (change it there).
+
+### Spoken cues
+
+**Settings › Voice › Speak on this device** reads the ride out loud, so you don't have to look: each
+workout step as it starts (`Step 4 of 10. 3 minutes, 280 watts, 95 rpm.`), `30 seconds. Next: …`
+before it ends, `3, 2, 1` into a harder step, halfway and workout complete, your lap time and power
+when you press Lap, a ride summary every 10 minutes, Paused / Resumed / Ride finished, and the FTP
+test's coaching. Off target, it says `Up 20 watts` or `Ease off 15 watts` in place of the beep, with
+the same 7 s / 15 s rule. It uses the browser's own voice (a voice on this computer is picked first,
+so it works offline). It is off by default and set per browser: turn it on where the speaker is, not
+on both the laptop and the phone. Each line is said once, when it happens: a reload mid-ride doesn't
+repeat it, and a step change cuts off a stale line.
 
 ### FTP test
 

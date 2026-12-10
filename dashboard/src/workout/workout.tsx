@@ -222,8 +222,8 @@ function segText(s: Segment, ftp: number) {
 }
 
 // What is off, for the band: actual, target and unit.
-interface OffDetail { v: Reading; target: number; unit: string; what: string }
-function offDetail(off: OffKind, at: WorkoutAt, power: Reading, cadence: Reading, hr: Reading, speed: Reading): OffDetail {
+export interface OffDetail { v: Reading; target: number; unit: string; what: string }
+export function offDetail(off: OffKind, at: WorkoutAt, power: Reading, cadence: Reading, hr: Reading, speed: Reading): OffDetail {
   if (off.startsWith('spd')) return { v: speed, target: at.s.spd!, unit: 'km/h', what: 'Speed' };
   if (off.startsWith('cad')) return { v: cadence, target: at.s.cad!, unit: 'rpm', what: 'Cadence' };
   if (off.startsWith('hr')) return { v: hr, target: at.s.hr!, unit: 'bpm', what: 'Heart rate' };

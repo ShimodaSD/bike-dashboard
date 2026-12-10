@@ -42,7 +42,10 @@ import { useRoute, goLive, type Route } from './hooks/route';
 import { useKeepScreenOn } from './hooks/wake-lock';
 import { Nav, PageHead } from './nav/nav';
 import { Train } from './train/train';
-import { FtpTestBand, protocolWorkout, startFtpTest } from './ftp/ftp';
+import { FtpTestBand, protocolWorkout, startFtpTest, testProgress } from './ftp/ftp';
+import { useVoiceCues } from './voice/voice';
+import { VoiceSettingsPanel, useVoiceSettings } from './voice/voice-settings';
+import type { VoiceSettings } from './voice/cues';
 import { MusicButton, MusicPanel } from './music/music-panel';
 import { MiniButton, MiniPortal } from './mini/mini';
 import type { DeviceChoice, DeviceKind, DeviceRole, FoundDevice, HrState, HrStatus, LiveValues, RideState,
@@ -225,11 +228,12 @@ interface SettingsProps {
   onCsv: () => void; canCsv: boolean; smooth: number; setSmooth: (v: number) => void;
   liveRate: LiveRate; setLiveRate: (v: LiveRate) => void; recording: boolean;
   hr: HrSettings; setHr: (v: HrSettings) => void;
+  voice: VoiceSettings; setVoice: (v: VoiceSettings) => void;
 }
 // Grouped by what the rider is changing: about you, how the live numbers look, the data on disk.
 // The workout and FTP test are on the Training page (train/train.tsx); Climb feel is in the
 // Trainer control band on Live (control/climb-feel.tsx).
-export function Settings({ ftp, setFtp, kg, setKg, sex, setSex, onCsv, canCsv, smooth, setSmooth, liveRate, setLiveRate, recording, hr, setHr }: SettingsProps) {
+export function Settings({ ftp, setFtp, kg, setKg, sex, setSex, onCsv, canCsv, smooth, setSmooth, liveRate, setLiveRate, recording, hr, setHr, voice, setVoice }: SettingsProps) {
   return (
     <section className="page" aria-labelledby="settings-h">
       <PageHead id="settings-h" title="Settings" />
@@ -274,6 +278,7 @@ export function Settings({ ftp, setFtp, kg, setKg, sex, setSex, onCsv, canCsv, s
           <p className="help">Automatic is instant on a computer and battery saver on a phone or tablet.</p>
         </div>
       </section>
+      <VoiceSettingsPanel cfg={voice} setCfg={setVoice} />
       <section className="settings" aria-labelledby="set-data">
         <h3 id="set-data">{WEB ? 'Ride data' : 'Ride data and logger'}</h3>
         <div className="field">
@@ -739,6 +744,8 @@ export function App() {
     void send('/workout', w ? JSON.stringify(w) : '');
   };
   const [woSound, setWoSound] = useStored('workoutSound', true);
+  const [voice, setVoice] = useVoiceSettings();
+  const [ftpHide] = useStored('ftpHideLive', false);
   const [sent, setSent] = useStored<Sent | null>('sent', NOT_SENT);   // which buttons were used for which .fit
   const [musicOpen, setMusicOpen] = useState(false);
   const toggleMusic = () => setMusicOpen(o => !o);
@@ -854,6 +861,17 @@ export function App() {
   };
   const targets = tileTargets(woAt, reading.power, reading.cadence, reading.hr, reading.speed, paused);
 
+  // Spoken cues (voice/): on every page. With off-target cues on, they take the beep's place.
+  const woT = Math.max(0, hist.length - (testing ? ftpRun?.t0 ?? 0 : 0));
+  useVoiceCues({
+    cfg: voice, ftp, mode, paused, hist, laps, wo: activeWo, woT, at: woAt, avgP: st.avgP, avgHr: st.avgHr, reading,
+    ftpTest: testing && ftpStatus && ftpRun ? {
+      p: testProgress(hist, ftpRun, ftpStatus.protocol, ftpStatus.factor), hide: ftpHide,
+      pace: Math.round((ftpRun.ftp_before ?? ftp) / ftpStatus.factor / 5) * 5,
+    } : null,
+  });
+  const beepOn = woSound && !(voice.on && voice.offTarget);
+
   return (
     <div className="wrap">
       <Header status={status} ride={ride} act={act} page={page} onNavigate={onNavigate}
@@ -871,14 +889,14 @@ export function App() {
         </section>
       : page === 'settings' ? <Settings ftp={ftp} setFtp={setFtp} kg={kg} setKg={setKg} sex={sex} setSex={setSex} hr={hrSet} setHr={setHrSet} smooth={smooth} setSmooth={setSmooth}
                                         liveRate={liveRate} setLiveRate={setLiveRate} onCsv={() => exportCsv(hist)} canCsv={hist.length > 0}
-                                        recording={mode === 'recording'} />
+                                        recording={mode === 'recording'} voice={voice} setVoice={setVoice} />
       : <div className="live">
       <RideStrip ride={ride} seconds={hist.length} startArmed={startArmed} lapFlash={lapFlash} noTrainer={noTrainer}
                  sent={sent || NOT_SENT} onDownload={markSent} ftpTest={testing}
                  onFtpTest={ftpStatus && online ? startTest : undefined} />
       {ftpStatus && ftpRun && mode !== 'ready' && <FtpTestBand ftpStatus={ftpStatus} hist={hist} mode={mode} ftp={ftp} setFtp={setFtp} />}
       {showCtl && <ClimbBand ctl={ctl} ftp={ftp} follow={woDrives} />}
-      {activeWo && mode !== 'finished' ? <WorkoutBand wo={activeWo} t={Math.max(0, hist.length - (testing ? ftpRun?.t0 ?? 0 : 0))} mode={mode} ftp={ftp} sound={woSound}
+      {activeWo && mode !== 'finished' ? <WorkoutBand wo={activeWo} t={woT} mode={mode} ftp={ftp} sound={beepOn}
                             onRemove={testing ? undefined : () => setWo(null)} paused={paused} {...reading} /> : null}
       {mode === 'finished' && hist.length > 0 && <RideReview hist={hist} st={st} ftp={ftp} workout={wo} woStart={0} ftpTest={!!ftpRun}
                                                                    coach={online ? status.coach : undefined} laps={laps} source="live"
