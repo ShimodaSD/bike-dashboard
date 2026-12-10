@@ -95,7 +95,7 @@ don't have this repo, such as a friend with a Tacx.
 Trainer control (climbs and ERG), workouts, the FTP test, laps, pause, heart-rate zones and the ride
 review work as on the Mac. FTP, weight, climb feel and FTP results are kept in that browser. The ride in
 progress is kept there too: if the tab closes mid-ride, it comes back finished, ready to resume or
-download. What needs the Mac isn't there: the music remote, Ask Claude, Garmin rides and keeping the
+download. What needs the Mac isn't there: Ask Claude, Garmin rides and keeping the
 computer awake with `caffeinate` (the screen still stays on while the page is open).
 `?demo` at the end of the address rides a simulated trainer and watch.
 
@@ -201,19 +201,6 @@ distance, heart rate, laps). After **Finish**, click **Send to Strava** or **Sen
 Garmin Connect**: it downloads the `.fit` and opens the site's upload page in a new tab,
 where you drag the file in (Strava: [strava.com/upload/select](https://www.strava.com/upload/select),
 Garmin: Import Data). There is no automatic upload: Strava's API needs a paid subscription.
-
-## Music
-
-**Music** (or the M key) on the dashboard opens a small remote: play / pause, previous, next and
-volume for whatever plays on the Mac running the logger: YouTube Music in a browser tab, Spotify
-or Music. It works from a phone too. The logger presses the Mac's media keys
-(`logger/media_control.py`), so there is no account or API key. The Spotify and Music apps also
-show the song that is playing.
-
-- The first time Spotify or Music is controlled, macOS asks to let **Terminal** control it: allow it.
-- For YouTube Music in a browser, allow **Terminal** under System Settings › Privacy & Security ›
-  Accessibility (it lets the logger press the media keys), then restart the logger. The panel
-  says when this is missing.
 
 ## Dashboard
 
