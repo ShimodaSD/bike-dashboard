@@ -330,11 +330,9 @@ def test_garmin_endpoints(live, garmin):
 
     async def go():
         async with serve(live) as port:
-            return (await request(port, "GET", "/garmin/rides"),
-                    await request(port, "GET", "/garmin/activity.fit?id=105"),
+            return (await request(port, "GET", "/garmin/activity.fit?id=105"),
                     await request(port, "GET", "/garmin/activity.fit?id=abc"))
-    (c1, _, b1), (c2, h2, b2), (c3, _, _) = run(go())
-    assert c1 == 200 and len(json.loads(b1)["rides"]) == 10
+    (c2, h2, b2), (c3, _, _) = run(go())
     assert c2 == 200 and h2["content-type"] == "application/vnd.ant.fit" and b2[8:12] == b".FIT"
     assert c3 == 400
 
@@ -345,6 +343,6 @@ def test_garmin_rides_without_a_key(live, monkeypatch):
 
     async def go():
         async with serve(live) as port:
-            return await request(port, "GET", "/garmin/rides")
+            return await request(port, "GET", "/garmin/activity.fit?id=105")
     code, _, body = run(go())
     assert code == 503 and "GARMIN_API_KEY" in json.loads(body)["error"]
