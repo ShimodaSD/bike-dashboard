@@ -64,6 +64,7 @@ import csv
 import json
 import os
 import glob
+import gzip
 import hmac
 import ipaddress
 import math
@@ -76,6 +77,7 @@ import sys
 import time
 import urllib.parse
 import webbrowser
+import zlib
 from datetime import datetime, timezone
 
 try:
@@ -639,6 +641,18 @@ async def ticker(live: Live, duration: float):
 # rides/ (recordings).
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HTML_PATH = os.path.join(ROOT, "dashboard", "dashboard.html")
+_page = {"key": None}                       # dashboard.html and its gzip, reread when the file changes
+GZIP_TYPES = ("text/", "application/json")  # compressed for browsers that accept it (a phone on Wi-Fi)
+
+
+def dashboard_page():
+    """(html, gzipped html), cached until dashboard.html changes (pnpm build)."""
+    st = os.stat(HTML_PATH)
+    if _page["key"] != (st.st_mtime_ns, st.st_size):
+        with open(HTML_PATH, "rb") as f:
+            raw = f.read()
+        _page.update(key=(st.st_mtime_ns, st.st_size), raw=raw, gz=gzip.compress(raw, 6, mtime=0))
+    return _page["raw"], _page["gz"]
 
 
 def is_local_host(host_header):
@@ -785,11 +799,19 @@ async def handle_http(reader, writer, live: Live):
                                     "Open the dashboard with the link the logger printed on the Mac "
                                     "(it ends in ?k=...), or scan it from there.\n")
 
+        gz_ok = "gzip" in headers.get("accept-encoding", "")
+
         if path == "/events":
             if len(live.clients) >= MAX_CLIENTS:
                 return await refuse(writer, "503 Service Unavailable", "Too many open dashboards.\n")
+            # gzip as one stream, flushed after each event: the ride so far (init) shrinks ~12x
+            gz = zlib.compressobj(6, zlib.DEFLATED, 31) if gz_ok else None
+
+            def enc(b):
+                return gz.compress(b) + gz.flush(zlib.Z_SYNC_FLUSH) if gz else b
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
-                         b"Cache-Control: no-cache\r\n" + set_cookie.encode() + b"Connection: keep-alive\r\n\r\n")
+                         + (b"Content-Encoding: gzip\r\n" if gz else b"")
+                         + b"Cache-Control: no-cache\r\n" + set_cookie.encode() + b"Connection: keep-alive\r\n\r\n")
             init = {"history": live.history, "laps": live.laps, "status": live.status}
             sock = writer.get_extra_info("socket")
             if sock is not None:                    # send each event at once (no Nagle delay)
@@ -797,7 +819,7 @@ async def handle_http(reader, writer, live: Live):
                     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 except OSError:
                     pass
-            writer.write(f"event: init\ndata: {json.dumps(init)}\n\n".encode())
+            writer.write(enc(f"event: init\ndata: {json.dumps(init)}\n\n".encode()))
             await writer.drain()
             q = asyncio.Queue(maxsize=600)
             # /events?live=2 : at most 2 instant updates per second (phone: saves battery)
@@ -812,10 +834,10 @@ async def handle_http(reader, writer, live: Live):
                     msg = await asyncio.wait_for(q.get(), timeout=15)
                 except asyncio.TimeoutError:
                     msg = b": keep-alive\n\n"
-                writer.write(msg)
+                writer.write(enc(msg))
                 await writer.drain()
 
-        extra = ""
+        extra, gz_body = "", None
         if path == "/lap" and method == "POST":
             live.add_lap()
             body, ctype, code = b"ok", "text/plain", "200 OK"
@@ -906,14 +928,6 @@ async def handle_http(reader, writer, live: Live):
             except (ValueError, asyncio.IncompleteReadError):
                 result, code = {"error": "Bad request."}, "400 Bad Request"
             body, ctype = json.dumps(result).encode(), "application/json"
-        elif path == "/garmin/rides" and live.coach:
-            # Past rides page: the last 10 cycling activities on Garmin Connect
-            try:
-                rows = await asyncio.to_thread(live.coach.garmin.rides, 10, params.get("refresh") == "1")
-                result, code = {"rides": rows}, "200 OK"
-            except GarminError as e:
-                result, code = {"error": str(e)}, "503 Service Unavailable"
-            body, ctype = json.dumps(result).encode(), "application/json"
         elif path == "/garmin/activity.fit" and live.coach:
             try:
                 body = await asyncio.to_thread(live.coach.garmin.fit, params.get("id", ""))
@@ -970,8 +984,9 @@ async def handle_http(reader, writer, live: Live):
                     with open(live.fit_path, "rb") as fh:
                         body = fh.read()
                     name = os.path.basename(live.fit_path)
-                else:                                         # ride so far
-                    body = build_fit(live.history, live.laps, live.status["ride"].get("kg"))
+                else:                                         # ride so far (off the event loop: ~20 ms an hour)
+                    body = await asyncio.to_thread(build_fit, list(live.history), list(live.laps),
+                                                   live.status["ride"].get("kg"))
                     name = (live.ride_start or datetime.now()).strftime("ride_%Y%m%d_%H%M%S.fit")
                 ctype, code = "application/vnd.ant.fit", "200 OK"
                 extra = f'Content-Disposition: attachment; filename="{name}"\r\n'
@@ -979,14 +994,16 @@ async def handle_http(reader, writer, live: Live):
                 body, ctype, code = b"no ride recorded yet", "text/plain", "409 Conflict"
         elif path in ("/", "/index.html"):
             try:
-                with open(HTML_PATH, "rb") as f:
-                    body = f.read()
+                body, gz_body = dashboard_page()
                 ctype, code = "text/html; charset=utf-8", "200 OK"
             except FileNotFoundError:
                 body = b"dashboard/dashboard.html not found: run  cd dashboard && pnpm build"
                 ctype, code = "text/plain", "500 Internal Server Error"
         else:
             body, ctype, code = b"not found", "text/plain", "404 Not Found"
+        if gz_ok and len(body) > 1024 and ctype.startswith(GZIP_TYPES):
+            body = gz_body if gz_body is not None else gzip.compress(body, 6, mtime=0)
+            extra += "Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n"
         writer.write(f"HTTP/1.1 {code}\r\nContent-Type: {ctype}\r\n"
                      f"Content-Length: {len(body)}\r\nCache-Control: no-store\r\n{extra}{set_cookie}"
                      f"Connection: close\r\n\r\n".encode() + body)
