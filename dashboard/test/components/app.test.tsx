@@ -245,6 +245,20 @@ describe('finished', () => {
     expect(strava).toHaveAttribute('href', '/ride.fit');
   });
 
+  it('Clear on Live needs a second press', async () => {
+    const user = await renderApp(finished(), ride(Array(90).fill(200)));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(posted()).not.toContain('/clear');
+    act(() => vi.advanceTimersByTime(600));
+    await user.click(screen.getByRole('button', { name: 'Click again to clear' }));
+    expect(posted()).toContain('/clear');
+  });
+
+  it('no Clear on Live while recording', async () => {
+    await renderApp(recording(), ride(Array(40).fill(150)));
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+  });
+
   it('Send to Strava opens the upload page and marks the download done', async () => {
     const open = vi.fn();
     vi.stubGlobal('open', open);
