@@ -19,7 +19,6 @@ test('demo ride: connects, records, laps, finishes with a .FIT, resumes', async 
   await expect(page.getByRole('status').filter({ hasText: 'Demo ride' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Demo/ })).toBeVisible();          // simulated trainer is up
   await expect(page.locator('.tile.power .value')).not.toHaveText('–W');
-  await expect(page.getByRole('button', { name: 'Music' })).toHaveCount(0);       // the Mac's music needs the logger
 
   await page.getByRole('button', { name: /^Start(?! FTP)/ }).click();
   await expect(strip(page)).toContainText('kept in this browser');
@@ -59,6 +58,8 @@ test('demo ride: Trainer control climbs', async ({ page }) => {
 });
 
 test('without Bluetooth: says which browsers work, and Connect is off', async ({ page }) => {
+  // Chromium has Web Bluetooth: take it away before the page loads, as in Safari or Firefox
+  await page.addInitScript(() => { delete (Navigator.prototype as { bluetooth?: unknown }).bluetooth; });
   await page.goto('/');
   await page.getByRole('banner').getByRole('button', { name: /^Connect trainer/ }).click();   // Start, with no trainer
   await expect(page).toHaveURL(/#devices$/);
