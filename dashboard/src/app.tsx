@@ -48,7 +48,7 @@ import { VoiceSettingsPanel, useVoiceSettings } from './voice/voice-settings';
 import type { VoiceSettings } from './voice/cues';
 import { MusicButton, MusicPanel } from './music/music-panel';
 import { MiniButton, MiniPortal } from './mini/mini';
-import type { DeviceChoice, DeviceKind, DeviceRole, FoundDevice, HrState, HrStatus, LiveValues, RideState,
+import type { DeviceChoice, DeviceKind, DeviceRole, FoundDevice, FtpResult, HrState, HrStatus, LiveValues, RideState,
   RideStatus, Sample, ScanStatus, Status, TrainerState } from './types/feed';
 import type { Workout } from './types/workout';
 import { WEB } from './backend/mode';
@@ -723,6 +723,7 @@ function exportCsv(hist: Sample[]) {
 // Phones and tablets get the battery-saver live rate by default. Read once, like PRESS.
 const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 const NOT_SENT: Sent = { fit: null, to: [] };
+const NO_FTP_RESULTS: FtpResult[] = [];
 const LAP_FLASH_S = 3;                               // "Lap N started" for the lap's first seconds
 
 export function App() {
@@ -892,7 +893,8 @@ export function App() {
         If it was stopped, start it again with <b>Start X2Max</b>. Retrying…</div>}
       {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }} builder={{ ftp, setWo }}
                                  ftpTest={{ ftpStatus, ftp, setFtp, recording: mode === 'recording', startArmed: testArmed, onStart: startTest }} />
-      : page === 'rides' ? <PastRides rider={{ ftp, kg, sex, hrZones: hrZ }} coach={online ? status.coach : undefined} garmin={!WEB} />
+      : page === 'rides' ? <PastRides rider={{ ftp, kg, sex, hrZones: hrZ }} coach={online ? status.coach : undefined} garmin={!WEB}
+                                     log={{ setFtp, results: status.ftp?.results ?? NO_FTP_RESULTS, hr: hrSet }} />
       : page === 'devices' ? <section className="page" aria-labelledby="devices-h">
           <PageHead id="devices-h" title="Devices">The trainer and a heart-rate source. Close Zwift and the trainer’s app (ThinkRider, Tacx Training) first: each device takes one connection at a time.</PageHead>
           {WEB ? <WebDevices status={status} recording={mode === 'recording'} /> : <Devices status={status} recording={mode === 'recording'} />}

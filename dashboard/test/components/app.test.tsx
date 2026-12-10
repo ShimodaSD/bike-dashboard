@@ -333,7 +333,7 @@ describe('ride review', () => {
     expect(review).toHaveTextContent('Sweet spot ride');            // FTP 200: 15 min at 150 W, 15 at 200 W
     expect(review).toHaveTextContent('Heart-rate drift not judged');  // power stepped up halfway
     expect(page).toHaveTextContent('29:30');
-    expect(posted()).toEqual([]);                                     // nothing sent to the logger
+    expect(posted().filter(p => p !== '/log')).toEqual([]);          // nothing sent to the logger (the page reads the log)
   });
 
   it('says when a file cannot be read', async () => {
@@ -341,7 +341,7 @@ describe('ride review', () => {
     const user = await renderApp();
     const page = screen.getByRole('region', { name: 'Past rides' });
     await user.upload(within(page).getByLabelText('Choose a ride file'), new File(['nope'], 'ride.fit'));
-    expect(await within(page).findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('This .fit file is empty or cut short.');
+    expect(await within(page).findByText('This .fit file is empty or cut short.', {}, { timeout: 3000 })).toHaveAttribute('role', 'alert');
   });
 
   it('is only on the finished screen', async () => {
@@ -409,39 +409,105 @@ describe('Past rides page', () => {
     expect(screen.getByTestId('charts')).toBeInTheDocument();
   });
 
-  it('without a Garmin key it says how to set it up', async () => {
+  // The logger's answers for the Past rides page, by URL (anything else: the default 'ok').
+  // dated from the tests' clock (vi.setSystemTime), read when a test runs
+  const ago = (d: number, h = 18) => { const t = new Date(); t.setDate(t.getDate() - d); t.setHours(h, 0, 0, 0); return t; };
+  const csv = (n: number, w: number, start: Date) => ['t,timestamp_utc,lap,power_w,cadence_rpm,speed_kmh,heart_rate_bpm,distance_m,energy_kj,grade_pct,weight_kg,ftp_w']
+    .concat(Array.from({ length: n }, (_, i) => `${i},${new Date(+start + i * 1000).toISOString()},1,${w},90,30,140,${i * 8},0,,,250`)).join('\n');
+  const logRides = () => [
+    { id: 'x2max_a/session_1hz.csv', start: ago(2).toISOString(), secs: 3600, moving: 3600, km: 30, kj: 720, avg_w: 200, np_w: 250,
+      max_w: 400, avg_hr: 140, max_hr: 170, best: { 5: 500, 60: 350, 300: 300, 1200: 290 }, ftp_w: 250, kg: 72 },
+  ];
+  const garminLog = () => [
+    { id: 222, date: `${ago(1).toLocaleDateString('sv')} 08:00:00`, name: 'Long ride', type: 'road_biking', duration_min: 120,
+      distance_km: 60, avg_power_w: null, np_w: null, avg_hr: 130, tss: 110 },
+  ];
+  function answer(over: Record<string, Response | (() => Response)> = {}) {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input), path = url.split('?')[0];
+      const o = over[path];
+      if (o) return typeof o === 'function' ? o() : o.clone();
+      if (path === '/log') return new Response(JSON.stringify({ rides: logRides() }));
+      if (path === '/log/garmin') return new Response(JSON.stringify({ rides: garminLog() }));
+      if (path === '/log/ride.csv') return new Response(csv(1300, 260, ago(2)));
+      if (path === '/garmin/activity.fit') return new Response(readFileSync(join(import.meta.dirname, '../fixtures/ride.fit')));
+      return new Response('ok');
+    });
+  }
+
+  it('without a Garmin key it counts the rides here and says how to add Garmin', async () => {
+    answer();
     window.location.hash = '#rides';
     await renderApp({ ...status(), coach: { claude: true, garmin: false, model: 'claude-opus-5-5' } });
-    expect(screen.getByRole('region', { name: 'Past rides' })).toHaveTextContent('Add GARMIN_API_KEY to the .env file');
-    expect(screen.queryByRole('button', { name: /Load my last 10 rides/ })).not.toBeInTheDocument();
+    const page = screen.getByRole('region', { name: 'Past rides' });
+    expect(await within(page).findByRole('region', { name: 'Training log' })).toBeInTheDocument();
+    expect(page).toHaveTextContent('Add GARMIN_API_KEY to the .env file');
+    expect(posted()).toContain('/log');
+    expect(posted()).not.toContain('/log/garmin');
+    expect(screen.getAllByRole('button', { name: /Indoor ride/ })).toHaveLength(1);
   });
 
-  it('loads the last rides, downloads the picked one and reviews it', async () => {
+  it('shows fitness, fatigue and form from the rides here and on Garmin', async () => {
+    answer();
+    window.location.hash = '#rides';
+    await renderApp(garminOn);
+    const log = await screen.findByRole('region', { name: 'Training log' });
+    await screen.findByRole('button', { name: /Long ride/ });
+    expect(posted()).toContain('/log/garmin');
+    const nums = within(log).getAllByRole('definition').map(d => d.textContent);
+    expect(Number(nums[0])).toBeGreaterThan(0);                           // fitness
+    expect(screen.getByRole('button', { name: /Long ride/ })).toHaveTextContent('Load 110');
+    expect(screen.getByRole('button', { name: /Indoor ride/ })).toHaveTextContent('Load 100');   // 1 h at NP = FTP
+    expect(within(log).getByText('290')).toBeInTheDocument();               // best 20 min
+  });
+
+  it('suggests the FTP the best 20 minutes gives, and Use sets it', async () => {
+    answer();
     window.location.hash = '#rides';
     const user = await renderApp(garminOn);
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ rides }), { status: 200 }));
-    await user.click(screen.getByRole('button', { name: 'Load my last 10 rides' }));
-    const pick = await screen.findByRole('button', { name: /Long ride/ });
-    expect(pick).toHaveTextContent('120 min');
-    expect(pick).toHaveTextContent('TSS 110');
-    expect(vi.mocked(fetch).mock.calls.at(-1)![0]).toBe('/garmin/rides');
-    const fit = readFileSync(join(import.meta.dirname, '../fixtures/ride.fit'));
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(fit, { status: 200 }));
-    await user.click(screen.getByRole('button', { name: /Sweet spot/ }));
-    expect(vi.mocked(fetch).mock.calls.at(-1)![0]).toBe('/garmin/activity.fit?id=111');
-    const review = await screen.findByRole('region', { name: 'Ride review' }, { timeout: 3000 });
-    expect(review).toHaveTextContent('Sweet spot ride');
-    expect(screen.getByRole('button', { name: /Sweet spot/ })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(await screen.findByRole('button', { name: 'Use 275 W' }));   // 290 × 0.95, FTP set: 200
+    expect(JSON.parse(localStorage.getItem('x2max.ftp')!)).toBe(275);
+  });
+
+  it('opens a ride recorded here with its review', async () => {
+    answer();
+    window.location.hash = '#rides';
+    const user = await renderApp(garminOn);
+    await user.click(await screen.findByRole('button', { name: /Indoor ride/ }));
+    expect(posted()).toContain('/log/ride.csv?id=x2max_a%2Fsession_1hz.csv');
+    expect(await screen.findByRole('region', { name: 'Ride review' }, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Indoor ride/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('opens a Garmin ride from Garmin', async () => {
+    answer();
+    window.location.hash = '#rides';
+    const user = await renderApp(garminOn);
+    await user.click(await screen.findByRole('button', { name: /Long ride/ }));
+    expect(posted()).toContain('/garmin/activity.fit?id=222');
+    expect(await screen.findByRole('region', { name: 'Ride review' }, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ask Claude/ })).toBeInTheDocument();
   });
 
-  it('shows Garmin\'s error with a way to try again', async () => {
+  it('says when Garmin can’t be read, and still counts the rides here', async () => {
+    answer({ '/log/garmin': () => new Response(JSON.stringify({ error: 'Garmin refused the API key: it may have expired.' }), { status: 503 }) });
+    window.location.hash = '#rides';
+    await renderApp(garminOn);
+    const log = await screen.findByRole('region', { name: 'Training log' });
+    expect(await within(log).findByText(/Garmin rides aren.t counted: Garmin refused the API key/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Indoor ride/ })).toBeInTheDocument();
+  });
+
+  it('older rides take the FTP picked for them', async () => {
+    answer({ '/log': () => new Response(JSON.stringify({ rides: [{ ...logRides()[0], ftp_w: null }] })) });
     window.location.hash = '#rides';
     const user = await renderApp(garminOn);
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Garmin refused the API key: it may have expired.' }), { status: 503 }));
-    await user.click(screen.getByRole('button', { name: 'Load my last 10 rides' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Garmin refused the API key');
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    const ride = await screen.findByRole('button', { name: /Indoor ride/ });
+    expect(ride).toHaveTextContent(/Load 156 est\./);                       // today's FTP, 200 W: (250/200)² × 100
+    await user.selectOptions(screen.getByLabelText('FTP for older rides'), 'fixed');
+    await user.clear(screen.getByLabelText('FTP for older rides, watts'));
+    await user.type(screen.getByLabelText('FTP for older rides, watts'), '250{Enter}');
+    expect(screen.getByRole('button', { name: /Indoor ride/ })).toHaveTextContent('Load 100');
   });
 });
 

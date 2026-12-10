@@ -1,96 +1,139 @@
-// Past rides page (#rides): load your last 10 bike rides from Garmin Connect, pick one, and get the
-// Ride review (and Ask Claude) for it. The logger fetches the list and the ride's .fit through the
-// Garmin Personal API (logger/garmin_rides.py); the .fit is read here like a chosen file. Or pick a
-// file from this computer. Requests run from the click handlers; nothing is saved.
-import { useRef, useState } from 'react';
-import type { CoachStatus, GarminRide } from '../types/coach';
+// Past rides page (#rides): the training log (fitness, fatigue, form, power curve) over every ride
+// recorded on this computer and on Garmin Connect, and the list of those rides: pick one for its
+// Ride review (and Ask Claude). The logger reads the ride folders (logger/training_log.py) and asks
+// Garmin through the Personal API (logger/garmin_rides.py). Or review a file from this computer.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CoachStatus } from '../types/coach';
+import type { FtpResult } from '../types/feed';
+import type { HrSettings } from '../hr/zones';
 import { FileResult, ReviewFile, type Rider } from '../import/review-file';
-import { parseFit, toRide, type RideFile } from '../import/ridefile';
+import { parseCsv, parseFit, toRide, type RideFile } from '../import/ridefile';
 import { PageHead } from '../nav/nav';
+import { useStored } from '../hooks/stored';
+import { ESTIMATED, FTP_SOURCE_DEFAULT, dayOf, entries, loadByDay, powerCurve, type Entry, type FtpSource,
+  type GarminLogRide, type LogRide } from '../log/load';
+import { TrainingLog } from '../log/training-log';
 
-export interface ListedRide extends GarminRide { id: number; distance_km: number | null; avg_hr: number | null }
-type List = { state: 'idle' } | { state: 'loading' } | { state: 'error'; msg: string } | { state: 'done'; rides: ListedRide[] };
-type Picked = { id: number; state: 'loading' } | { id: number; state: 'error'; msg: string } | { id: number; state: 'done'; ride: RideFile };
+type Load<T> = { state: 'loading' } | { state: 'error'; msg: string } | { state: 'done'; rows: T[] } | { state: 'off' };
+type Picked = { key: string; state: 'loading' } | { key: string; state: 'error'; msg: string } | { key: string; state: 'done'; ride: RideFile; ftp: number | null };
 
 async function errorOf(res: Response) {
   const data = await res.json().catch(() => null) as { error?: string } | null;
   return data?.error || `The logger answered ${res.status}.`;
 }
+async function rowsOf<T>(url: string): Promise<Load<T>> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return { state: 'error', msg: await errorOf(res) };
+    const data = await res.json() as { rides?: T[] };
+    return Array.isArray(data.rides) ? { state: 'done', rows: data.rides } : { state: 'error', msg: 'The logger sent no rides.' };
+  } catch {
+    return { state: 'error', msg: 'The dashboard lost contact with the logger.' };
+  }
+}
 
-const fmtDay = (local: string | null) => {
-  if (!local) return '';
-  const d = new Date(local.replace(' ', 'T'));
-  return Number.isNaN(+d) ? local : d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-};
+const fmtWhen = (d: Date) => d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const PAGE = 15;
+const NONE_HERE: LogRide[] = [], NONE_GARMIN: GarminLogRide[] = [], NO_RESULTS: FtpResult[] = [];
 
-// garmin: false in the website build (no logger to ask Garmin): only a ride file from this computer.
-export function PastRides({ rider, coach, garmin = true }: { rider: Rider; coach?: CoachStatus; garmin?: boolean }) {
-  const [list, setList] = useState<List>({ state: 'idle' });
+export interface LogProps { setFtp: (v: number) => void; results: FtpResult[]; hr: HrSettings }
+
+// garmin: false in the website build (no logger): only a ride file from this computer.
+export function PastRides({ rider, coach, garmin = true, log }: { rider: Rider; coach?: CoachStatus; garmin?: boolean; log?: LogProps }) {
+  const [local, setLocal] = useState<Load<LogRide>>({ state: 'loading' });
+  const [remote, setRemote] = useState<Load<GarminLogRide>>({ state: 'off' });
+  const [reload, setReload] = useState(0);
   const [picked, setPicked] = useState<Picked | null>(null);
+  const [shown, setShown] = useState(PAGE);
+  const [src, setSrc] = useStored<FtpSource>('logFtpSource', FTP_SOURCE_DEFAULT);
   const resultRef = useRef<HTMLDivElement>(null);
+  const useGarmin = garmin && !!coach?.garmin;
 
-  const load = (refresh: boolean) => {
-    setList({ state: 'loading' });
-    fetch(`/garmin/rides${refresh ? '?refresh=1' : ''}`)
-      .then(async res => (res.ok ? setList({ state: 'done', rides: ((await res.json()) as { rides: ListedRide[] }).rides })
-                                 : setList({ state: 'error', msg: await errorOf(res) })))
-      .catch(() => setList({ state: 'error', msg: 'The dashboard lost contact with the logger.' }));
-  };
+  // The log is read from the logger when the page opens (and on Refresh): an outside system.
+  useEffect(() => {
+    if (!garmin) return;
+    let live = true;
+    void rowsOf<LogRide>('/log').then(r => { if (live) setLocal(r); });
+    return () => { live = false; };
+  }, [garmin, reload]);
+  useEffect(() => {
+    if (!useGarmin) { setRemote({ state: 'off' }); return; }
+    let live = true;
+    setRemote({ state: 'loading' });
+    void rowsOf<GarminLogRide>(`/log/garmin${reload ? '?refresh=1' : ''}`).then(r => { if (live) setRemote(r); });
+    return () => { live = false; };
+  }, [useGarmin, reload]);
 
-  const pick = (r: ListedRide) => {
-    setPicked({ id: r.id, state: 'loading' });
-    const settle = (p: Picked) => setPicked(cur => (cur && cur.id === r.id ? p : cur));   // a later pick wins
-    fetch(`/garmin/activity.fit?id=${r.id}`)
+  const rides = local.state === 'done' ? local.rows : NONE_HERE;
+  const garminRows = remote.state === 'done' ? remote.rows : NONE_GARMIN;
+  const results = log?.results ?? NO_RESULTS, hr = log?.hr ?? null, ftp = rider.ftp;
+  const list = useMemo(() => entries(rides, garminRows, { results, src, ftp, hr }), [rides, garminRows, results, src, ftp, hr]);
+  const today = dayOf(new Date());                    // a new day moves the chart on
+  const days = useMemo(() => loadByDay(list, today, 90), [list, today]);
+  const curve = useMemo(() => powerCurve(rides, new Date(`${today}T23:59:59`)), [rides, today]);
+  const estimated = list.filter(e => e.how && ESTIMATED.includes(e.how) && e.how !== 'hr').length;
+
+  const pick = (e: Entry) => {
+    setPicked({ key: e.key, state: 'loading' });
+    const settle = (p: Picked) => setPicked(cur => (cur && cur.key === e.key ? p : cur));   // a later pick wins
+    const url = e.ride ? `/log/ride.csv?id=${encodeURIComponent(e.ride.id)}` : `/garmin/activity.fit?id=${e.garmin!.id}`;
+    fetch(url)
       .then(async res => {
-        if (!res.ok) return settle({ id: r.id, state: 'error', msg: await errorOf(res) });
-        const ride = toRide(r.name || `Garmin ${r.id}`, parseFit(await res.arrayBuffer()));
-        settle({ id: r.id, state: 'done', ride });
+        if (!res.ok) return settle({ key: e.key, state: 'error', msg: await errorOf(res) });
+        const ride = e.ride ? toRide(`${e.name}, ${fmtWhen(e.when)}`, parseCsv(await res.text()))
+                            : toRide(e.name, parseFit(await res.arrayBuffer()));
+        settle({ key: e.key, state: 'done', ride, ftp: e.ftp });
         requestAnimationFrame(() => resultRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }));
       })
-      .catch((e: unknown) => settle({ id: r.id, state: 'error', msg: e instanceof Error ? e.message : 'The ride could not be read.' }));
+      .catch((err: unknown) => settle({ key: e.key, state: 'error', msg: err instanceof Error ? err.message : 'The ride could not be read.' }));
   };
 
   if (!garmin) return (
     <section className="page past" aria-labelledby="past-h">
-      <PageHead id="past-h" title="Past rides">Review a ride file from this computer: a .FIT you downloaded here, or one from Garmin, Strava or Zwift.</PageHead>
+      <PageHead id="past-h" title="Past rides">Review a ride file from this computer: a .FIT you downloaded here, or one from Garmin, Strava or Zwift.
+        The training log needs the logger on a Mac, which keeps your rides.</PageHead>
       <div className="panel past-list"><ReviewFile rider={rider} coach={coach} /></div>
     </section>
   );
 
+  const garminNote = remote.state === 'error' ? `Garmin rides aren't counted: ${remote.msg}`
+    : coach && !coach.garmin ? 'Only rides recorded here are counted. Add GARMIN_API_KEY to the .env file to count your outdoor rides too.' : null;
   return (
     <section className="page past" aria-labelledby="past-h">
-      <PageHead id="past-h" title="Past rides">Your last 10 Garmin rides, or a ride file from this computer, with its review.</PageHead>
+      <PageHead id="past-h" title="Past rides">Your training over time, and every ride with its review: recorded here or on Garmin Connect.</PageHead>
+      {local.state === 'error' ? <p className="note err" role="alert">{local.msg} <button onClick={() => setReload(n => n + 1)}>Try again</button></p>
+        : local.state === 'loading' ? <p className="past-empty" role="status">Reading your rides…</p>
+        : <TrainingLog days={days} curve={curve} ftp={rider.ftp} setFtp={log?.setFtp ?? (() => {})} src={src} setSrc={setSrc}
+                       estimated={estimated} note={garminNote} />}
       <div className="past-grid">
         <div className="panel past-list">
           <div className="pl-head">
-            <h3>From Garmin Connect</h3>
-            {coach?.garmin && list.state === 'done' && <button className="quiet" onClick={() => load(true)}>Refresh</button>}
+            <h3>Rides</h3>
+            <button className="quiet" onClick={() => setReload(n => n + 1)} disabled={local.state === 'loading' || remote.state === 'loading'}>Refresh</button>
           </div>
-          {!coach ? <p className="help">Waiting for the logger…</p>
-            : !coach.garmin ? <p className="help">Add <code>GARMIN_API_KEY</code> to the <code>.env</code> file and restart the logger to list
-                your Garmin rides. Make the key at connect.garmin.com › Settings › Personal API key.</p>
-            : list.state === 'idle' || list.state === 'loading'
-              ? <button className="primary" onClick={() => load(false)} disabled={list.state === 'loading'}>
-                  {list.state === 'loading' ? 'Loading your rides…' : 'Load my last 10 rides'}</button>
-            : list.state === 'error'
-              ? <><p className="note err" role="alert">{list.msg}</p><button onClick={() => load(true)}>Try again</button></>
-            : !list.rides.length ? <p className="help">No bike rides on Garmin Connect in the last year.</p>
+          {remote.state === 'loading' && <p className="help" role="status">Asking Garmin for your outdoor rides…</p>}
+          {local.state === 'done' && !list.length
+            ? <p className="help">No rides yet. Rides you record here (5 minutes or more) show up in this list{useGarmin ? ', with your Garmin rides' : ''}.</p>
             : <ul className="pl-rides">
-                {list.rides.map(r => {
-                  const on = picked?.id === r.id;
-                  return <li key={r.id}>
-                    <button className={on ? 'on' : ''} aria-pressed={on} onClick={() => pick(r)}>
-                      <span className="pl-name">{r.name || 'Ride'}<small>{fmtDay(r.date)}</small></span>
+                {list.slice(0, shown).map(e => {
+                  const on = picked?.key === e.key;
+                  return <li key={e.key}>
+                    <button className={on ? 'on' : ''} aria-pressed={on} onClick={() => pick(e)}>
+                      <span className="pl-name">{e.name}<small>{fmtWhen(e.when)}</small></span>
                       <span className="pl-nums">
-                        {r.duration_min != null && <span>{r.duration_min} min</span>}
-                        {r.distance_km ? <span>{r.distance_km} km</span> : null}
-                        {r.np_w ? <span>NP {r.np_w} W</span> : null}
-                        {r.tss ? <span>TSS {r.tss}</span> : null}
+                        <span className={'pl-src ' + e.from}>{e.from === 'here' ? 'Trainer' : 'Garmin'}</span>
+                        {e.secs ? <span>{Math.round(e.secs / 60)} min</span> : null}
+                        {e.km ? <span>{e.km.toFixed(1)} km</span> : null}
+                        {e.np_w ? <span>NP {Math.round(e.np_w)} W</span> : null}
+                        {e.tss != null ? <span>Load {Math.round(e.tss)}{e.how && ESTIMATED.includes(e.how)
+                          ? <abbr title={e.how === 'hr' ? 'From heart rate: no power' : 'With today’s FTP: no FTP test that early'}> est.</abbr> : null}</span>
+                          : <span className="pl-none">no load</span>}
                       </span>
                     </button>
                   </li>;
                 })}
               </ul>}
+          {list.length > shown && <button className="quiet" onClick={() => setShown(s => s + PAGE)}>Show {Math.min(PAGE, list.length - shown)} more</button>}
           <details className="pl-file">
             <summary>Or review a ride file from this computer</summary>
             <ReviewFile rider={rider} coach={coach} />
@@ -98,9 +141,9 @@ export function PastRides({ rider, coach, garmin = true }: { rider: Rider; coach
         </div>
         <div className="past-result" ref={resultRef}>
           {!picked ? <p className="past-empty">Pick a ride to see its review.</p>
-            : picked.state === 'loading' ? <p className="past-empty" role="status">Downloading the ride from Garmin…</p>
+            : picked.state === 'loading' ? <p className="past-empty" role="status">Opening the ride…</p>
             : picked.state === 'error' ? <p className="note err" role="alert">{picked.msg}</p>
-            : <div className="review-file"><FileResult ride={picked.ride} rider={rider} coach={coach} /></div>}
+            : <div className="review-file"><FileResult ride={picked.ride} rider={picked.ftp ? { ...rider, ftp: picked.ftp } : rider} coach={coach} /></div>}
         </div>
       </div>
     </section>
