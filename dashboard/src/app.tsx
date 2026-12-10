@@ -675,6 +675,7 @@ export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownloa
       <span className="badge done">Saved</span>
       <span className="what">{WEB ? 'Ride finished' : 'Saved on this computer'} · {fmtT(seconds)}<small>{WEB ? `${ride.fit} is ready to download` : `${ride.fit} in ${dir}`}</small></span>
       <button className="quiet resume" onClick={() => post('/resume')}>Resume ride</button>
+      <ClearRide />
       <span className="actions">
         <SendTo ride={ride} className="primary" label="Download .FIT" used={used.includes('file')} onDownload={() => onDownload('file')} />
         <SendTo ride={ride} className="strava" href="https://www.strava.com/upload/select" label="Send to Strava"
@@ -688,7 +689,7 @@ export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownloa
       {noTrainer && <span className="warn">{NO_TRAINER}</span>}
       {startArmed && <span className="warn">{WEB ? 'Starting again replaces this ride. Download the .FIT first to keep it.' : `Starting again clears these buttons. The file stays in ${dir}`}</span>}</>;
   } else if (ride.state === 'finished') {
-    body = <><span>Ride finished. Nothing was recorded.</span>{noTrainer && <span className="warn">{NO_TRAINER}</span>}</>;
+    body = <><span>Ride finished. Nothing was recorded.</span><ClearRide />{noTrainer && <span className="warn">{NO_TRAINER}</span>}</>;
   } else if (noTrainer) {
     cls = 'ready no-trainer';
     body = <><span className="badge no-trainer">No trainer</span>
@@ -699,6 +700,15 @@ export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownloa
       {onFtpTest && <span className="strip-acts"><button onClick={onFtpTest}>Start FTP test</button></span>}</>;
   }
   return <div className={'strip ' + cls} role="status" aria-live="polite">{body}</div>;
+}
+
+// Clear on Live, once the ride is finished (the strip has no ride to clear while recording):
+// a second press clears, like Settings › Clear all data.
+function ClearRide() {
+  const [armed, press] = useArmed();
+  return <button className={armedCls(armed, armed ? 'clear' : 'quiet clear')} onClick={() => press(() => post('/clear'))}
+                 title={WEB ? 'Empties the dashboard. Download the .FIT first to keep the ride.' : 'Empties the dashboard. Files in the ride folder are kept.'}>
+    {armed ? `${PRESS} again to clear` : 'Clear'}</button>;
 }
 
 // ------------------------------------------------------------------ app

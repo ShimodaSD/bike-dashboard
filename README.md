@@ -241,7 +241,7 @@ GARMIN_API_KEY=...                # optional: connect.garmin.com/app/settings/pe
 
 Restart the logger after editing it. `uv run logger/garmin_rides.py` shows what Garmin returns. Keys: `S` start, `L` lap, `F` twice to
 finish, `Esc` closes Devices / Settings. FTP, weight, workout, CSV export and **Clear all
-data** (only between rides) are under **Settings**; FTP,
+data** (only between rides) are under **Settings**; **Clear** is also on Live, next to **Resume ride**, once a ride is finished (press it twice); FTP,
 weight and chart window are remembered in the browser.
 
 **Settings > Heart rate zones** sets zones in bpm, next to the power zones: 5 zones from max
