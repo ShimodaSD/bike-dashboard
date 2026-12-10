@@ -1,7 +1,9 @@
 """The logger's web server: ride buttons, downloads, the event stream, and refusing other websites."""
 import asyncio
 import csv
+import gzip
 import json
+import zlib
 
 import pytest
 
@@ -194,6 +196,43 @@ class TestDevicesEndpoint:
             for path in ("/devices/use?role=trainer", "/devices/use?role=kettle&address=A",
                          "/devices/use?role=hr&address=" + "A" * 201, "/devices/explode?role=hr"):
                 assert (await request(port, "POST", path))[0] == 400, path
+        run(live, steps)
+
+
+class TestGzip:
+    def test_page_and_json_are_gzipped_for_browsers_that_ask(self, live, tmp_path, monkeypatch):
+        page = tmp_path / "dashboard.html"
+        page.write_bytes(b"<!DOCTYPE html>" + b"<p>ride</p>" * 500)
+        monkeypatch.setattr(tl, "HTML_PATH", str(page))
+        monkeypatch.setitem(tl._page, "key", None)
+
+        async def steps(port):
+            code, h, body = await request(port, "GET", "/", {"Accept-Encoding": "gzip, deflate, br"})
+            assert code == 200 and h["content-encoding"] == "gzip" and h["vary"] == "Accept-Encoding"
+            assert gzip.decompress(body) == page.read_bytes() and int(h["content-length"]) == len(body)
+            code, h, body = await request(port, "GET", "/")                 # no Accept-Encoding: plain
+            assert "content-encoding" not in h and body == page.read_bytes()
+            page.write_bytes(b"<!DOCTYPE html>" + b"<p>rebuilt</p>" * 500)  # pnpm build: served at once
+            _, _, body = await request(port, "GET", "/", {"Accept-Encoding": "gzip"})
+            assert b"rebuilt" in gzip.decompress(body)
+            _, h, _ = await request(port, "GET", "/nope", {"Accept-Encoding": "gzip"})
+            assert "content-encoding" not in h                               # tiny answers stay plain
+        run(live, steps)
+
+    def test_event_stream_is_one_gzip_stream_flushed_per_event(self, live):
+        async def steps(port):
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(f"GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept-Encoding: gzip\r\n\r\n".encode())
+            head = await reader.readuntil(b"\r\n\r\n")
+            assert b"Content-Encoding: gzip" in head
+            d = zlib.decompressobj(31)
+            text = ""
+            while "event: init" not in text:
+                text += d.decompress(await asyncio.wait_for(reader.read(65536), 2)).decode()
+            live.update({"power_w": 222})
+            while '"power_w": 222' not in text:                              # arrives without waiting for more
+                text += d.decompress(await asyncio.wait_for(reader.read(65536), 2)).decode()
+            writer.close()
         run(live, steps)
 
 
