@@ -829,7 +829,8 @@ async def handle_http(reader, writer, live: Live):
         elif path == "/log" and live.log:
             # Past rides page: the training log (training_log.py)
             rides = await asyncio.to_thread(live.log.rides)
-            body, ctype, code = json.dumps({"rides": rides}).encode(), "application/json", "200 OK"
+            tests = live.ftp_tests.results if live.ftp_tests else []      # for older rides' FTP (Ask Claude reads it here)
+            body, ctype, code = json.dumps({"rides": rides, "ftp_tests": tests}).encode(), "application/json", "200 OK"
         elif path == "/log/ride.csv" and live.log:
             src = live.log.csv_path(params.get("id"))
             if src:

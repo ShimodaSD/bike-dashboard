@@ -134,6 +134,7 @@ class TestHttp:
             assert code == 200
             rides = json.loads(body)["rides"]
             assert rides[0]["id"] == "x2max_1/session_1hz.csv" and rides[0]["ftp_w"] == 240
+            assert json.loads(body)["ftp_tests"] == []
             code, hdrs, body = await request(port, "GET", "/log/ride.csv?id=x2max_1/session_1hz.csv")
             assert code == 200 and body.startswith(b"t,timestamp_utc")
             code, _, _ = await request(port, "GET", "/log/ride.csv?id=../../etc/passwd")

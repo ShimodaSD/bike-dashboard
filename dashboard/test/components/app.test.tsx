@@ -358,11 +358,21 @@ describe('Ask Claude', () => {
     recent: [{ date: '2026-11-17 18:00:00', name: 'Zwift', type: 'virtual_ride', cycling: true, duration_min: 60, tss: 55, np_w: 170 }],
     garmin_note: null, model: 'claude-opus-5-5',
   };
+  // /coach answers `coachRes`; /log has one ride, /log/garmin none
+  const logRide = { id: 'x2max_a/session_1hz.csv', start: '2026-02-27T18:00:00Z', secs: 3600, moving: 3600, km: 30, kj: 700,
+    avg_w: 190, np_w: 200, max_w: 400, avg_hr: 140, max_hr: 170, best: {}, ftp_w: 200, kg: null };
+  const answerCoach = (coachRes: () => Response) => vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+    const path = String(input).split('?')[0];
+    if (path === '/coach') return coachRes();
+    if (path === '/log') return new Response(JSON.stringify({ rides: [logRide], ftp_tests: [] }));
+    if (path === '/log/garmin') return new Response(JSON.stringify({ rides: [] }));
+    return new Response('ok');
+  });
 
   it('sends the ride summary and shows the coach\'s review', async () => {
     const user = await renderApp(coachOn, ride(Array(3600).fill(150)));
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify(result), { status: 200 }));
-    expect(screen.getByText(/Sends this ride's summary and your recent Garmin activities, sleep and HRV to Anthropic/)).toBeInTheDocument();
+    answerCoach(() => new Response(JSON.stringify(result), { status: 200 }));
+    expect(screen.getByText(/Sends this ride's summary, your training log and your recent Garmin activities, sleep and HRV to Anthropic/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Ask Claude/ }));
     const card = await screen.findByRole('region', { name: "Claude's review" });
     expect(card).toHaveTextContent('Solid tempo hour.');
@@ -370,7 +380,10 @@ describe('Ask Claude', () => {
     expect(card).toHaveTextContent('your last 1 Garmin activity');
     const [url, init] = vi.mocked(fetch).mock.calls.at(-1)!;
     expect(url).toBe('/coach');
+    expect(posted()).toEqual(expect.arrayContaining(['/log', '/log/garmin']));
     const sent = JSON.parse(String(init!.body));
+    expect(sent.training_log.today.fitness).toBeGreaterThan(0);
+    expect(sent.training_log.rides[0]).toMatchObject({ name: 'Indoor ride', minutes: 60, tss: 100, how: 'saved' });
     expect(sent.ride).toMatchObject({ duration_min: 60, np_w: 150, ftp_w: 200, tss: 56 });
     expect(sent.ride.profile_1min).toHaveLength(60);
     expect(sent.local_review.kind).toBe('Tempo ride');
@@ -378,10 +391,19 @@ describe('Ask Claude', () => {
 
   it('shows the logger\'s error and lets you try again', async () => {
     const user = await renderApp(coachOn, ride(Array(600).fill(150)));
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Anthropic refused the API key.' }), { status: 503 }));
+    answerCoach(() => new Response(JSON.stringify({ error: 'Anthropic refused the API key.' }), { status: 503 }));
     await user.click(screen.getByRole('button', { name: /Ask Claude/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Anthropic refused the API key.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
+  it('asks without the log when the log can\'t be read', async () => {
+    const user = await renderApp(coachOn, ride(Array(600).fill(150)));
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) =>
+      String(input) === '/coach' ? new Response(JSON.stringify(result)) : new Response('nope', { status: 500 }));
+    await user.click(screen.getByRole('button', { name: /Ask Claude/ }));
+    await screen.findByRole('region', { name: "Claude's review" });
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls.at(-1)![1]!.body))).not.toHaveProperty('training_log');
   });
 
   it('without an API key it says how to set it up and sends nothing', async () => {

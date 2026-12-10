@@ -83,6 +83,17 @@ def test_evaluate_sends_ride_and_recent_rides_and_reads_the_review():
     assert out["recent"][0]["name"] == "Tempo"
 
 
+def test_the_training_log_goes_to_claude_when_sent():
+    client, msgs = fake_client()
+    log = {"today": {"fitness": 48, "fatigue": 61, "form": -9, "band": "neutral"},
+           "rides": [{"date": "2026-11-17T18:00:00Z", "name": "Indoor ride", "minutes": 60, "tss": 80, "how": "saved"}]}
+    coach_mod.Coach(garmin=FakeGarmin([]), client=client).evaluate({**RIDE, "training_log": log})
+    assert json.loads(msgs.calls[0]["messages"][0]["content"])["training_log"] == log
+    assert "training_log" in msgs.calls[0]["system"]
+    coach_mod.Coach(garmin=FakeGarmin([]), client=client).evaluate({**RIDE, "training_log": "junk"})
+    assert json.loads(msgs.calls[1]["messages"][0]["content"])["training_log"] is None
+
+
 def test_the_same_ride_on_garmin_is_not_counted_twice():
     from datetime import datetime, timedelta
     local = (datetime.fromisoformat("2026-11-18T21:30:00+00:00").astimezone() + timedelta(minutes=2))
