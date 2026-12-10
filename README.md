@@ -36,6 +36,7 @@ workouts/             test workouts: power, heart rate, cadence and speed target
 rides/                your recordings, one folder per run (not committed)
 config/               devices.json (your trainer / HR pick), ftp_tests.json (FTP test results),
                       training_log.json (ride summaries, rebuilt from rides/ when missing),
+                      phone_token (the key in the --phone link),
                       kept on this computer (not committed)
 ```
 
@@ -74,6 +75,13 @@ the window or press Ctrl+C (a ride in progress is saved either way). If Finder s
 While the logger runs, the Mac doesn't go to sleep on its own (it runs `caffeinate`; closing the
 lid still sleeps it; `--allow-sleep` turns this off), and while the dashboard page is open the
 screen stays on too. The phone's screen can't be kept on this way over plain `http://`.
+
+**On your phone** (`--phone`): the logger prints a link with a key in it,
+`On your phone (same Wi-Fi): http://192.168.1.19:8000/?k=...`. Open that exact link on the phone
+once; it then remembers the key, so later visits to `http://192.168.1.19:8000` just work. Without
+the key, other devices on the network can't see or control the ride (on a gym or café Wi-Fi,
+anyone could otherwise set your trainer's power). The Mac's own browser never needs it. The key is
+kept in `config/phone_token`; delete that file and restart to make a new one (old links stop working).
 
 Any other option goes straight to the logger (`scripts/start.sh --help` lists them all), and
 `uv run logger/thinkrider_logger.py` still works on its own if you'd rather skip the checks.
@@ -153,7 +161,7 @@ Command line, if you prefer:
 uv run logger/thinkrider_logger.py            # find the trainer, log + open the dashboard
 uv run logger/thinkrider_logger.py --demo     # simulated ride, no trainer needed
 uv run logger/thinkrider_logger.py --scan     # list nearby BLE devices
-uv run logger/thinkrider_logger.py --host 0.0.0.0   # view from a phone/tablet on the same Wi-Fi
+uv run logger/thinkrider_logger.py --host 0.0.0.0   # view from a phone/tablet on the same Wi-Fi (open the link it prints)
 uv run logger/thinkrider_logger.py --hr-name forerunner   # pick the heart-rate watch/strap by name
                                                    # (--address / --hr-address / --no-hr also work)
 ```
@@ -239,7 +247,8 @@ log, only the file review.
 **Ask Claude for a coach's review** (under the Ride review, optional) sends the ride's summary to
 Claude, with your last six weeks of Garmin activities and last week's sleep and HRV when Garmin is set
 up, and your training log (fitness, fatigue, form and the last six weeks of rides), and shows a coach's take: what went well, what to work on, your training load and the next
-session. Nothing is sent until you press it. Set it up in a `.env` file in the repo root (gitignored):
+session. Nothing is sent until you press it. Each review is paid for with your API key, so the
+logger runs one at a time and at most 20 an hour. Set it up in a `.env` file in the repo root (gitignored):
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...      # console.anthropic.com

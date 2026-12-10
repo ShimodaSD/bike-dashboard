@@ -204,7 +204,7 @@ class TestGzip:
         page = tmp_path / "dashboard.html"
         page.write_bytes(b"<!DOCTYPE html>" + b"<p>ride</p>" * 500)
         monkeypatch.setattr(tl, "HTML_PATH", str(page))
-        monkeypatch.setitem(tl._page, "key", None)
+        monkeypatch.setattr(tl, "_page", {"key": None})          # its own cache, dropped after
 
         async def steps(port):
             code, h, body = await request(port, "GET", "/", {"Accept-Encoding": "gzip, deflate, br"})
@@ -278,4 +278,102 @@ class TestEventStream:
             (q,) = live.clients
             assert q.live_gap == 0
             w.close()
+        run(live, steps)
+
+
+class TestReadsNeedThisComputersName:
+    """DNS rebinding: a page on evil.example that resolves to 127.0.0.1 is same-origin with the
+    logger, so it could read the ride, the training log and Garmin data. Reads are refused too."""
+
+    @pytest.mark.parametrize("path", ["/events", "/ride.fit", "/log", "/garmin/rides", "/"])
+    def test_foreign_host_cannot_read(self, live, path):
+        async def steps(port):
+            code, _, body = await request(port, "GET", path, {"Host": f"evil.example:{port}"})
+            assert code == 403 and body == b"", path
+        run(live, steps)
+
+
+TOKEN = "k" * 24
+
+
+@pytest.fixture
+def phone(live, monkeypatch):
+    """--phone: the request comes from another device on the Wi-Fi."""
+    live.token = TOKEN
+    monkeypatch.setattr(tl, "peer_is_loopback", lambda _w: False)
+    return live
+
+
+class TestPhoneKey:
+    def test_other_devices_need_the_key(self, phone):
+        phone.quit = lambda: pytest.fail("quit ran")
+        async def steps(port):
+            for method, path in (("GET", "/"), ("GET", "/events"), ("GET", "/log"),
+                                 ("POST", "/quit"), ("POST", "/control/power?w=1000"),
+                                 ("POST", f"/start?k={'x' * 24}")):
+                assert (await request(port, method, path))[0] == 401, path
+        run(phone, steps)
+        assert phone.control.calls == [] and not phone.recording
+
+    def test_link_sets_the_cookie_and_drops_the_key_from_the_address(self, phone):
+        async def steps(port):
+            code, hdr, _ = await request(port, "GET", f"/?k={TOKEN}")
+            assert code == 303 and hdr["location"] == "/"
+            assert hdr["set-cookie"].startswith(f"x2max_k={TOKEN};") and "HttpOnly" in hdr["set-cookie"]
+            jar = {"Cookie": f"other=1; x2max_k={TOKEN}"}
+            code, hdr, body = await request(port, "GET", "/", jar)
+            assert code == 200 and b'<div id="root">' in body
+            assert (await request(port, "POST", "/start", jar))[0] == 200
+            assert (await request(port, "POST", "/lap", {"Cookie": "x2max_k=wrong"}))[0] == 401
+        run(phone, steps)
+        assert phone.recording
+
+    def test_this_computer_needs_no_key(self, live):
+        live.token = TOKEN                                   # real peer check: the test connects from 127.0.0.1
+        async def steps(port):
+            assert (await request(port, "POST", "/start"))[0] == 200
+        run(live, steps)
+
+    def test_key_is_kept_between_starts_and_private(self, tmp_path):
+        path = tmp_path / "config" / "phone_token"
+        tok = tl.phone_token(str(path))
+        assert len(tok) >= 16 and tl.phone_token(str(path)) == tok
+        assert path.stat().st_mode & 0o077 == 0
+
+
+class TestLimits:
+    def test_too_many_headers(self, live):
+        async def steps(port):
+            hdrs = {f"X-Junk-{i}": "1" for i in range(tl.MAX_HEADERS + 5)}
+            assert (await request(port, "GET", "/log", hdrs))[0] == 431
+        run(live, steps)
+
+    def test_too_many_event_streams(self, live, monkeypatch):
+        monkeypatch.setattr(tl, "MAX_CLIENTS", 2)
+        async def steps(port):
+            open_ = [await open_events(port) for _ in range(2)]
+            await asyncio.sleep(0.05)
+            code, _, _ = await request(port, "GET", "/events")
+            for _, w in open_:
+                w.close()
+            return code
+        assert run(live, steps) == 503
+
+    def test_ask_claude_is_rate_limited(self, live, monkeypatch):
+        class SlowCoach:
+            def evaluate(self, payload):
+                import time as t
+                t.sleep(0.3)
+                return {"review": {}}
+        live.coach = SlowCoach()
+        body = json.dumps({"ride": {}}).encode()
+        async def steps(port):
+            first = asyncio.create_task(request(port, "POST", "/coach", body=body))
+            await asyncio.sleep(0.1)
+            busy = await request(port, "POST", "/coach", body=body)
+            assert (await first)[0] == 200
+            assert busy[0] == 429 and b"already" in busy[2]
+            live.coach_calls = [tl.time.monotonic()] * tl.COACH_PER_HOUR
+            code, _, b = await request(port, "POST", "/coach", body=body)
+            assert code == 429 and b"last hour" in b
         run(live, steps)

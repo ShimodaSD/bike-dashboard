@@ -32,7 +32,9 @@ Usage
   uv run logger/thinkrider_logger.py --demo          # fake ride, to try the dashboard
   uv run logger/thinkrider_logger.py --scan          # list nearby BLE devices
   uv run logger/thinkrider_logger.py --host 0.0.0.0  # open dashboard from a phone/tablet
-                                              # on the same Wi-Fi: http://<PC-IP>:8000
+                                              # on the same Wi-Fi: open the link it prints
+                                              # (http://<PC-IP>:8000/?k=<key>; the key is in
+                                              # config/phone_token, delete it for a new one)
   (8000 is the default port; if another program uses it, the next free one is picked.)
   uv run logger/thinkrider_logger.py --hr-name forerunner   # pick the HR watch/strap
   uv run logger/thinkrider_logger.py --autostart     # record without pressing Start
@@ -63,9 +65,11 @@ import json
 import os
 import glob
 import gzip
+import hmac
 import ipaddress
 import math
 import random
+import secrets
 import signal
 import socket
 import struct
@@ -390,6 +394,9 @@ class Live:
         self.workout = None            # WorkoutStore: the loaded workout, shared by every browser
         self.coach = None              # Coach: optional Claude evaluation of a ride (coach.py)
         self.log = None                # TrainingLog: summaries of the rides in rides/ (training_log.py)
+        self.token = None              # --phone: the key other devices need (None: this computer only)
+        self.coach_busy = False        # an Ask Claude call is running
+        self.coach_calls = []          # monotonic times of the Ask Claude calls in the last hour
 
     # -- ride control (Start / Finish buttons) ------------------------------
     @property
@@ -666,6 +673,62 @@ def is_local_host(host_header):
 
 
 MAX_COACH_BODY = 200_000                    # bytes: a ride summary is ~5 KB
+MAX_HEADERS = 64                            # header lines in one request (a browser sends ~15)
+MAX_CLIENTS = 20                            # open /events streams (dashboard tabs, phones, pop-outs)
+COACH_PER_HOUR = 20                         # Ask Claude calls: each one is paid for with your API key
+
+# --phone: other devices on the Wi-Fi need this key, from the link the logger prints
+# (http://<Mac>:8000/?k=...). The page swaps it for a cookie, so later requests carry it.
+TOKEN_COOKIE = "x2max_k"
+TOKEN_MAX_AGE = 365 * 24 * 3600
+
+
+def phone_token(path):
+    """The key for other devices, kept in config/ so a phone keeps working after a restart."""
+    try:
+        with open(path) as fh:
+            tok = fh.read().strip()
+        if len(tok) >= 16:
+            return tok
+    except OSError:
+        pass
+    tok = secrets.token_urlsafe(18)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(tok + "\n")
+    except OSError as e:
+        print(f"Could not save {path}: {e} (the phone link changes with each start)")
+    return tok
+
+
+def lan_ip():
+    """This computer's address on the local network, for the phone link (None if offline)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))           # no packet is sent: this only picks the route
+            ip = s.getsockname()[0]
+        return None if ip.startswith("127.") or ip == "0.0.0.0" else ip
+    except OSError:
+        return None
+
+
+def peer_is_loopback(writer):
+    """True when the request comes from this computer itself (its own browser)."""
+    peer = writer.get_extra_info("peername")
+    try:
+        return bool(peer) and ipaddress.ip_address(peer[0].split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def cookie(headers, name):
+    for part in headers.get("cookie", "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name:
+            return v
+    return None
 
 
 def rider_kg(params):
@@ -694,6 +757,13 @@ def finite(text):
     return v
 
 
+async def refuse(writer, code, text="", extra=""):
+    body = text.encode()
+    writer.write(f"HTTP/1.1 {code}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {len(body)}\r\n"
+                 f"Cache-Control: no-store\r\n{extra}Connection: close\r\n\r\n".encode() + body)
+    await writer.drain()
+
+
 async def handle_http(reader, writer, live: Live):
     q = None
     try:
@@ -701,20 +771,39 @@ async def handle_http(reader, writer, live: Live):
         method, path = (line[0], line[1]) if len(line) >= 2 else ("GET", "/")
         headers = {}
         while (h := await reader.readline()) not in (b"\r\n", b"\n", b""):
+            if len(headers) >= MAX_HEADERS:
+                return await refuse(writer, "431 Request Header Fields Too Large")
             k, _, v = h.decode("latin-1").partition(":")
             headers[k.strip().lower()] = v.strip()
         path, _, query = path.partition("?")
-        # Any web page can POST to localhost; browsers send Origin, so refuse other sites.
-        origin = headers.get("origin")
-        if method == "POST" and (not is_local_host(headers.get("host")) or origin
-                                 and urllib.parse.urlsplit(origin).netloc != headers.get("host")):
-            writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-            await writer.drain()
-            return
         params = dict(urllib.parse.parse_qsl(query))
+        # A page on another site that makes its own name resolve to this computer (DNS rebinding)
+        # could otherwise read the ride, the training log and Garmin data: every request must name
+        # this computer. Any web page can also POST to localhost; browsers send Origin, so refuse
+        # other sites' POSTs.
+        origin = headers.get("origin")
+        if not is_local_host(headers.get("host")) or (method == "POST" and origin
+                                                       and urllib.parse.urlsplit(origin).netloc != headers.get("host")):
+            return await refuse(writer, "403 Forbidden")
+        # --phone: another device on the Wi-Fi needs the key (?k= from the printed link, then the cookie)
+        set_cookie = ""
+        if live.token and not peer_is_loopback(writer):
+            k = params.pop("k", None)
+            if k is not None and hmac.compare_digest(k.encode(), live.token.encode()):
+                set_cookie = (f"Set-Cookie: {TOKEN_COOKIE}={live.token}; Path=/; Max-Age={TOKEN_MAX_AGE}; "
+                              f"HttpOnly; SameSite=Strict\r\n")
+                if method == "GET" and path in ("/", "/index.html"):     # the key out of the address bar
+                    return await refuse(writer, "303 See Other", extra=f"Location: /\r\n{set_cookie}")
+            elif not hmac.compare_digest((cookie(headers, TOKEN_COOKIE) or "").encode(), live.token.encode()):
+                return await refuse(writer, "401 Unauthorized",
+                                    "Open the dashboard with the link the logger printed on the Mac "
+                                    "(it ends in ?k=...), or scan it from there.\n")
+
         gz_ok = "gzip" in headers.get("accept-encoding", "")
 
         if path == "/events":
+            if len(live.clients) >= MAX_CLIENTS:
+                return await refuse(writer, "503 Service Unavailable", "Too many open dashboards.\n")
             # gzip as one stream, flushed after each event: the ride so far (init) shrinks ~12x
             gz = zlib.compressobj(6, zlib.DEFLATED, 31) if gz_ok else None
 
@@ -722,7 +811,7 @@ async def handle_http(reader, writer, live: Live):
                 return gz.compress(b) + gz.flush(zlib.Z_SYNC_FLUSH) if gz else b
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
                          + (b"Content-Encoding: gzip\r\n" if gz else b"")
-                         + b"Cache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
+                         + b"Cache-Control: no-cache\r\n" + set_cookie.encode() + b"Connection: keep-alive\r\n\r\n")
             init = {"history": live.history, "laps": live.laps, "status": live.status}
             sock = writer.get_extra_info("socket")
             if sock is not None:                    # send each event at once (no Nagle delay)
@@ -814,12 +903,26 @@ async def handle_http(reader, writer, live: Live):
             code = "200 OK" if ok else "400 Bad Request" if ok is None else "409 Conflict"
         elif path == "/coach" and method == "POST" and live.coach:
             # Ask Claude to evaluate a ride: JSON body from the dashboard, JSON answer.
+            # One at a time and COACH_PER_HOUR an hour: each call is paid for with the API key.
+            now = time.monotonic()
+            live.coach_calls = [t for t in live.coach_calls if now - t < 3600]
             try:
-                n = int(headers.get("content-length", "0"))
-                if not 0 < n <= MAX_COACH_BODY:
-                    raise ValueError("bad length")
-                payload = json.loads(await reader.readexactly(n))
-                result, code = await asyncio.to_thread(live.coach.evaluate, payload), "200 OK"
+                if live.coach_busy:
+                    result, code = {"error": "Claude is already reviewing a ride. Wait for that answer."}, "429 Too Many Requests"
+                elif len(live.coach_calls) >= COACH_PER_HOUR:
+                    result, code = ({"error": f"That's {COACH_PER_HOUR} reviews in the last hour. Try again later."},
+                                    "429 Too Many Requests")
+                else:
+                    n = int(headers.get("content-length", "0"))
+                    if not 0 < n <= MAX_COACH_BODY:
+                        raise ValueError("bad length")
+                    payload = json.loads(await reader.readexactly(n))
+                    live.coach_busy = True
+                    live.coach_calls.append(now)
+                    try:
+                        result, code = await asyncio.to_thread(live.coach.evaluate, payload), "200 OK"
+                    finally:
+                        live.coach_busy = False
             except CoachError as e:
                 result, code = {"error": str(e)}, "503 Service Unavailable"
             except (ValueError, asyncio.IncompleteReadError):
@@ -902,11 +1005,11 @@ async def handle_http(reader, writer, live: Live):
             body = gz_body if gz_body is not None else gzip.compress(body, 6, mtime=0)
             extra += "Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n"
         writer.write(f"HTTP/1.1 {code}\r\nContent-Type: {ctype}\r\n"
-                     f"Content-Length: {len(body)}\r\nCache-Control: no-store\r\n{extra}"
+                     f"Content-Length: {len(body)}\r\nCache-Control: no-store\r\n{extra}{set_cookie}"
                      f"Connection: close\r\n\r\n".encode() + body)
         await writer.drain()
-    except (ConnectionError, asyncio.IncompleteReadError, OSError):
-        pass
+    except (ConnectionError, asyncio.IncompleteReadError, OSError, ValueError):
+        pass                                    # ValueError: a line longer than the reader's limit
     finally:
         if q is not None:
             live.clients.discard(q)
@@ -1284,6 +1387,7 @@ FTP_TESTS_FILE = os.path.join(APP_DIR, "ftp_tests.json")    # FTP test results (
 TRAINER_FILE = os.path.join(APP_DIR, "trainer.json")        # climb feel (trainer_control.py)
 WORKOUT_FILE = os.path.join(APP_DIR, "workout.json")        # the loaded workout (workout_store.py)
 LOG_FILE = os.path.join(APP_DIR, "training_log.json")       # ride summaries (training_log.py)
+TOKEN_FILE = os.path.join(APP_DIR, "phone_token")           # --phone: the key in the phone link
 RIDES_DIR = os.path.join(ROOT, "rides")
 
 ROLES = ("trainer", "hr")
@@ -1710,6 +1814,8 @@ async def main_async(args):
     if args.demo:
         training_log.mark_demo(args.out)          # simulated rides stay out of the training log
     live.status["coach"] = live.coach.status()
+    if args.host not in ("127.0.0.1", "localhost", "::1"):   # --phone: other devices need the key
+        live.token = phone_token(TOKEN_FILE)
     t0 = time.monotonic()
     awake = KeepAwake()
     if not args.allow_sleep and awake.start():
@@ -1738,7 +1844,11 @@ async def main_async(args):
     server = await asyncio.start_server(lambda r, w: handle_http(r, w, live),
                                         args.host, args.port)
     url = f"http://localhost:{args.port}"
-    print(f"Dashboard: {url}" + ("  (also reachable from your network)" if args.host != "127.0.0.1" else ""))
+    print(f"Dashboard: {url}")
+    if live.token:
+        ip = lan_ip() if args.host in ("0.0.0.0", "::") else args.host
+        print(f"On your phone (same Wi-Fi): http://{ip or '<this-Mac-IP>'}:{args.port}/?k={live.token}")
+        print("  Only devices that opened this link can see or control the ride.")
     print(f"Saving to {args.out}/   -   Ctrl+C to stop")
     if args.autostart or args.duration:
         live.start_ride()
