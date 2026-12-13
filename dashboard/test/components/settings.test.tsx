@@ -19,9 +19,11 @@ function Harness({ recording = false, canCsv = true, onCsv = () => {} }) {
   const [sex, setSex] = useState<'m' | 'f'>('m');
   const [hr, setHr] = useState<HrSettings>(HR_DEFAULT);
   const [voice, setVoice] = useState<VoiceSettings>(VOICE_DEFAULT);
+  const [countdown, setCountdown] = useState(3);
   return <>
     <Settings ftp={ftp} setFtp={setFtp} kg={kg} setKg={setKg} sex={sex} setSex={setSex} smooth={smooth} setSmooth={setSmooth}
-              liveRate={liveRate} setLiveRate={setLiveRate} onCsv={onCsv} canCsv={canCsv} recording={recording} hr={hr} setHr={setHr} voice={voice} setVoice={setVoice} />
+              liveRate={liveRate} setLiveRate={setLiveRate} onCsv={onCsv} canCsv={canCsv} recording={recording} hr={hr} setHr={setHr} voice={voice} setVoice={setVoice}
+              countdown={countdown} setCountdown={setCountdown} />
     <Train workout={{ wo, setWo, sound, setSound }} />
     <output data-testid="saved">{JSON.stringify({ ftp, kg, smooth, liveRate, wo: wo?.name ?? null, steps: wo?.segs.length, sound, hr })}</output>
   </>;

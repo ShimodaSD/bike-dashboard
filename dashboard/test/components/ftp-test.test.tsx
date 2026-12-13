@@ -29,6 +29,7 @@ beforeEach(() => {
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   localStorage.clear();
+  localStorage.setItem('x2max.startCountdown', '0');   // no countdown before Start (app.test.tsx covers it)
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(new Date('2026-11-19T09:00:00Z'));
 });
@@ -39,6 +40,16 @@ describe('starting a test', () => {
     const user = await renderApp(status({ ftp: ftpStatus() }));
     await user.click(screen.getByRole('button', { name: 'Start FTP test' }));
     expect(posted()).toEqual(['/ftp-test/start?ftp=230']);
+  });
+
+  it('with a countdown set, the test starts when it reaches zero', async () => {
+    localStorage.setItem('x2max.startCountdown', '3');
+    const user = await renderApp(status({ ftp: ftpStatus() }));
+    await user.click(screen.getByRole('button', { name: 'Start FTP test' }));
+    expect(screen.getByRole('dialog', { name: 'FTP test starts in' })).toBeInTheDocument();
+    expect(posted()).toEqual([]);
+    act(() => vi.advanceTimersByTime(3000));
+    expect(posted()).toEqual(['/ftp-test/start?ftp=200']);
   });
 
   it('no button when the logger has no FTP test (older logger)', async () => {

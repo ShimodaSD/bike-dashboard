@@ -992,3 +992,23 @@ h1, h2, h3, .page-head h2 { text-wrap: balance; }
           border: 1px solid var(--rim); color: var(--text-muted); }
 .pl-none { color: var(--text-muted); }
 .pl-nums abbr { text-decoration: none; color: var(--text-muted); }
+
+/* ================= countdown before Start (app.tsx StartCountdown): a big number in a glass card,
+   read from the saddle. Each second's number pops in (keyed span); Cancel sits under it. */
+button.start.counting, button.start.counting:hover { background: var(--glass-3); border-color: var(--rim); color: var(--text-primary); }
+dialog.countdown {
+  border: 1px solid var(--rim); border-radius: var(--r-card); padding: 28px 40px 32px;
+  background: var(--solid); color: var(--text-primary); box-shadow: var(--card-shadow);
+  text-align: center; min-width: min(320px, calc(100vw - 32px));
+}
+dialog.countdown::backdrop { background: rgba(8, 10, 9, .6); backdrop-filter: blur(6px); }
+.countdown .cd-what { margin: 0; color: var(--text-secondary); font-size: 1.1rem; font-weight: 600; }
+.countdown .cd-n {
+  margin: 4px 0 20px; font-size: clamp(7rem, 30vmin, 12rem); line-height: 1; font-weight: 800;
+  font-variant-numeric: tabular-nums; color: var(--accent);
+}
+.countdown .cd-n > span:first-child { display: inline-block; animation: cd-pop .45s cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes cd-pop { from { transform: scale(1.35); opacity: 0; } to { transform: none; opacity: 1; } }
+.countdown .cd-cancel { min-width: 160px; min-height: var(--tap); }
+@media (prefers-reduced-motion: reduce) { .countdown .cd-n > span:first-child { animation: none; } }
+@media (forced-colors: active) { .countdown .cd-n { color: CanvasText; } }

@@ -5,6 +5,11 @@ import { failOnCspViolations } from '../csp';
 
 failOnCspViolations(test);
 
+// no countdown before Start (the logger's e2e test covers it)
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('x2max.startCountdown', '0'));
+});
+
 const rideTime = (page: Page) => page.locator('.tile.time .value');
 const strip = (page: Page) => page.locator('.strip');
 
