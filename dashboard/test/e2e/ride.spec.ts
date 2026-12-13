@@ -11,6 +11,8 @@ const WORKOUTS = join(import.meta.dirname, '../../../workouts');
 test.beforeEach(async ({ page, request }) => {
   await request.post('/finish');
   await request.post('/clear');
+  // no countdown before Start, unless a test sets one (the countdown test does)
+  await page.addInitScript(() => { if (localStorage.getItem('x2max.startCountdown') === null) localStorage.setItem('x2max.startCountdown', '0'); });
   await page.goto('/');
   await expect(page.getByRole('link', { name: /Demo/ })).toBeVisible();        // simulated trainer is up
   await openPage(page, 'Live');                       // first start may show Devices instead
@@ -38,6 +40,24 @@ test('preview shows live numbers but saves nothing', async ({ page }) => {
   await expect(strip(page)).toContainText('Nothing is saved until you press Start');
   await expect(page.locator('.tile.power .value')).not.toHaveText('–W');
   await expect(rideTime(page)).toHaveText('0:00');
+});
+
+test('countdown: Start counts 3, 2, 1, then the ride records; Esc cancels', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('x2max.startCountdown', '3'));
+  await page.reload();
+  await openPage(page, 'Live');
+  const start = page.getByRole('banner').getByRole('button', { name: /^Start(?! FTP)/ });
+  await start.click();
+  const dialog = page.getByRole('dialog', { name: 'Ride starts in' });
+  await expect(dialog.getByRole('timer')).toHaveText(/3/);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.waitForTimeout(3500);
+  await expect(strip(page)).toContainText('Nothing is saved until you press Start');
+  await start.click();
+  await expect(dialog.getByRole('timer')).toHaveText(/2/);
+  await expect(dialog).toBeHidden({ timeout: 4000 });
+  await expect(page.getByText('REC').first()).toBeVisible();
 });
 
 test('start, lap, finish, download the .FIT, resume', async ({ page, request }) => {
