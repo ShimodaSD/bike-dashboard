@@ -34,6 +34,7 @@ beforeEach(() => {
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   localStorage.clear();
+  localStorage.setItem('x2max.startCountdown', '0');   // Start posts at once; the countdown has its own tests
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(new Date('2026-03-01T09:00:00Z'));
   window.location.hash = '';
@@ -91,6 +92,64 @@ describe('Start and Finish', () => {
     await openPage(user, 'Settings');
     await user.type(screen.getByLabelText('Weight'), 's');
     expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
+  });
+});
+
+describe('countdown before Start', () => {
+  const startBtn = () => within(screen.getByRole('banner')).getByRole('button', { name: /^(Start|Cancel start)/ });
+  beforeEach(() => localStorage.setItem('x2max.startCountdown', '3'));
+
+  it('counts 3, 2, 1 in a dialog, then posts /start', async () => {
+    const user = await renderApp();
+    await user.click(startBtn());
+    const dialog = screen.getByRole('dialog', { name: 'Ride starts in' });
+    expect(within(dialog).getByRole('timer')).toHaveTextContent('3');
+    expect(startBtn()).toHaveTextContent('Cancel start');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(within(dialog).getByRole('timer')).toHaveTextContent('2');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(within(dialog).getByRole('timer')).toHaveTextContent('1');
+    expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(posted()).toContain('/start?ftp=200');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('Cancel in the dialog stops it, nothing is posted', async () => {
+    const user = await renderApp();
+    await user.click(startBtn());
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Cancel/ }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
+    expect(startBtn()).toHaveTextContent(/^Start/);
+  });
+
+  it('S starts it and S again cancels', async () => {
+    const user = await renderApp();
+    await user.keyboard('s');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('s');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
+  });
+
+  it('stops if the ride starts from another device', async () => {
+    const user = await renderApp();
+    await user.click(startBtn());
+    act(() => latestStream().emit('status', recording()));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
+  });
+
+  it('Off in Settings starts at once', async () => {
+    localStorage.setItem('x2max.startCountdown', '0');
+    const user = await renderApp();
+    await user.click(startBtn());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(posted()).toContain('/start?ftp=200');
   });
 });
 
