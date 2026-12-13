@@ -118,7 +118,7 @@ const Kbd = ({ k }: { k: string }) => <kbd aria-hidden="true">{k}</kbd>;
 
 interface Actions {
   finishArmed: boolean; startArmed: boolean; paused: boolean;
-  lap: () => void; finish: () => void; start: () => void; pause: () => void;
+  lap: () => void; finish: (fromKey?: boolean) => void; start: (fromKey?: boolean) => void; pause: () => void;
   connect: (() => void) | null;         // no trainer: Start becomes Connect trainer
 }
 interface HeaderProps {
@@ -146,12 +146,12 @@ export function Header({ status, ride, act, page, onNavigate, tools }: HeaderPro
           <button className="primary lap" onClick={act.lap} aria-keyshortcuts="L">Lap <Kbd k="L" /></button>
           <button className={'pause' + (act.paused ? ' on' : '')} onClick={act.pause} aria-keyshortcuts="P"
                   aria-pressed={act.paused}>{act.paused ? 'Resume' : 'Pause'} <Kbd k="P" /></button>
-          <button className={armedCls(act.finishArmed, 'finish')} onClick={act.finish} aria-keyshortcuts="F">
+          <button className={armedCls(act.finishArmed, 'finish')} onClick={() => act.finish()} aria-keyshortcuts="F">
             {act.finishArmed ? `${PRESS} again to finish` : <>Finish <Kbd k="F" /></>}</button>
         </> : act.connect ? <button className="start" onClick={act.connect} aria-keyshortcuts="S"
                                     title="No trainer connected: connect one before you start">
           Connect trainer <Kbd k="S" /></button>
-        : <button className={armedCls(act.startArmed, 'start')} onClick={act.start} aria-keyshortcuts="S">
+        : <button className={armedCls(act.startArmed, 'start')} onClick={() => act.start()} aria-keyshortcuts="S">
           {act.startArmed ? `${PRESS} again to start` : <>{ride.state === 'finished' ? 'Start new ride' : 'Start'} <Kbd k="S" /></>}
         </button>}
       </div>
@@ -809,11 +809,11 @@ export function App() {
     finishArmed, startArmed, paused, connect,
     lap: postLap,
     pause: () => post(`/pause?on=${paused ? 0 : 1}`),
-    finish: () => pressFinish(() => post('/finish')),
-    start: () => {
+    finish: (fromKey = false) => pressFinish(() => post('/finish'), fromKey),
+    start: (fromKey = false) => {
       setAutoDevices(false); goLive();                  // a new ride: back to the live numbers
       const start = () => post(`/start?ftp=${Math.round(ftp)}${kg ? `&kg=${kg}` : ''}`);   // both saved with the ride
-      return unsaved ? pressStart(start) : start();
+      return unsaved ? pressStart(start, fromKey) : start();
     },
   };
   // FTP test: the logger runs it as a ride; while it is on, its steps replace the loaded workout.
@@ -841,10 +841,11 @@ export function App() {
   const onKey = useEvent((e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return;
     const key = e.key.toLowerCase();
+    if (e.repeat && 'lfps'.includes(key)) return;      // a held-down letter is one press (− / + may repeat)
     if (key === 'l' && mode === 'recording') act.lap();
-    else if (key === 'f' && mode === 'recording') act.finish();
+    else if (key === 'f' && mode === 'recording') act.finish(true);
     else if (key === 'p' && mode === 'recording') act.pause();
-    else if (key === 's' && mode !== 'recording') (act.connect ?? act.start)();
+    else if (key === 's' && mode !== 'recording') { if (act.connect) act.connect(); else act.start(true); }
     else controlKey(e, ctl);
   });
   useEffect(() => {

@@ -86,6 +86,32 @@ describe('Start and Finish', () => {
     expect(posted()).toContain('/start?ftp=200');
   });
 
+  it('F F finishes even when pressed quickly (the double-tap guard is for buttons)', async () => {
+    const user = await renderApp(recording(), ride([200]));
+    await user.keyboard('f');
+    act(() => vi.advanceTimersByTime(100));
+    await user.keyboard('f');
+    expect(posted()).toContain('/finish');
+  });
+
+  it('holding F down does not finish (key repeats are one press)', async () => {
+    const user = await renderApp(recording(), ride([200]));
+    await user.keyboard('f');
+    for (let i = 0; i < 4; i++) act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', repeat: true, bubbles: true })); });
+    act(() => vi.advanceTimersByTime(1000));
+    expect(posted()).not.toContain('/finish');
+    expect(screen.getByRole('button', { name: /finish/i })).toHaveTextContent('again to finish');
+  });
+
+  it('S S starts a new ride over an unsaved one, pressed quickly', async () => {
+    const user = await renderApp(finished(), ride([200, 200]));
+    await user.keyboard('s');
+    expect(posted().some(p => String(p).startsWith('/start'))).toBe(false);
+    act(() => vi.advanceTimersByTime(100));
+    await user.keyboard('s');
+    expect(posted()).toContain('/start?ftp=200');
+  });
+
   it('keys typed into a field are not shortcuts', async () => {
     const user = await renderApp();
     await openPage(user, 'Settings');
