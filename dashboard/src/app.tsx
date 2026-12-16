@@ -23,7 +23,7 @@
 // Pages (hooks/route.ts, nav/nav.tsx): Live, Training, Past rides, Devices, Settings, picked by the
 // URL hash. The feed and the ride buttons live above the pages, so a ride keeps recording and stays
 // in reach on every page.
-import { memo, useState, useEffect, useRef, useMemo, type CSSProperties, type ReactNode } from 'react';
+import { memo, useId, useState, useEffect, useRef, useMemo, type CSSProperties, type ReactNode } from 'react';
 import { WorkoutBand, WorkoutSettings, workoutAt, tileTargets, type TileTarget, type TileTargets } from './workout/workout';
 import { ClimbBand, useWorkoutControl, controlKey } from './control/climb';
 import { useLiveFeed, type LiveNow, type RecentPower } from './hooks/feed';
@@ -671,13 +671,17 @@ const Check = () => <svg className="check" width="14" height="14" viewBox="0 0 1
 
 // Download / Send buttons. Once used for this ride they show a check and drop their fill,
 // so the finished screen tells you what you already did.
+// An optional note under the button says what a press does (read out with it too).
 interface SendToProps {
   ride: Partial<RideStatus>; href?: string; label: string; className?: string; used: boolean; onDownload: () => void;
+  note?: string;
 }
-function SendTo({ ride, href, label, className = '', used, onDownload }: SendToProps) {
-  return <a className={'btn ' + (used ? 'used' : className)} href={fitHref()} download={ride.fit ?? undefined}
-            aria-label={used ? `${label} (done)` : undefined}
+function SendTo({ ride, href, label, className = '', used, onDownload, note }: SendToProps) {
+  const noteId = useId();
+  const btn = <a className={'btn ' + (used ? 'used' : className)} href={fitHref()} download={ride.fit ?? undefined}
+            aria-label={used ? `${label} (done)` : undefined} aria-describedby={note ? noteId : undefined}
             onClick={() => { onDownload(); if (href) window.open(href, '_blank', 'noopener'); }}>{used && <Check />}{label}</a>;
+  return note ? <span className="send">{btn}<small id={noteId}>{note}</small></span> : btn;
 }
 
 // ------------------------------------------------------------------ ride strip: one band for preview, paused and finished.
@@ -715,6 +719,7 @@ export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownloa
         <SendTo ride={ride} className="strava" href="https://www.strava.com/upload/select" label="Send to Strava"
                 used={used.includes('strava')} onDownload={() => onDownload('strava', 'file')} />
         <SendTo ride={ride} href="https://connect.garmin.com/modern/import-data" label="Send to Garmin Connect"
+                note="Downloads the .FIT file, then opens Garmin Connect’s Import Data page: drag the file in there."
                 used={used.includes('garmin')} onDownload={() => onDownload('garmin', 'file')} />
       </span>
       <span className={'hint' + (used.length ? '' : ' next')}>{used.length
