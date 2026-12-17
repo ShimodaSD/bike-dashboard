@@ -112,7 +112,7 @@ class FtpTests:
         """Start FTP test: a new ride with the test from its first second (kg: rider weight)."""
         if self.live.recording:
             return False
-        self.live.start_ride(kg, ftp_before)     # calls on_ride_start(), which clears an old test
+        self.live.start_ride(kg, ftp_before, workout=False)     # calls on_ride_start(), which clears an old test
         self.test = {"state": "running", "t0": 0, "ftp_before": ftp_before, "result": None}
         print("FTP test started")
         self._publish()
@@ -124,6 +124,7 @@ class FtpTests:
             return False
         self.test = None
         self._publish()
+        self.live.save_ride_workout()            # the ride carries on with the loaded workout
         return True
 
     def delete(self, rid):

@@ -170,3 +170,96 @@ class TestFtpSaved:
         assert live.status["ride"]["ftp"] == ftp
         live.finish_ride()
         live.close()
+
+
+class TestRideWorkout:
+    """The workout a ride followed is saved next to its CSV, for the Stats page."""
+    WO = {"name": "Sweet spot", "total": 600, "segs": [
+        {"dur": 600, "lo": 0.9, "hi": 0.9, "unit": "ftp", "cad": None, "name": "Steady"}]}
+
+    def test_paths(self):
+        assert tlog.workout_path(os.path.join("r", "f", "session_1hz.csv")) == os.path.join("r", "f", "workout.json")
+        assert tlog.workout_path(os.path.join("r", "f", "session_1hz_3.csv")) == os.path.join("r", "f", "workout_3.json")
+
+    def test_start_saves_it_and_removing_it_mid_ride_drops_it(self, tmp_path):
+        live = tl.Live(str(tmp_path))
+        live.status["workout"] = self.WO
+        live.start_ride()
+        path = os.path.join(str(tmp_path), "workout.json")
+        with open(path) as fh:
+            assert json.load(fh)["name"] == "Sweet spot"
+        live.status["workout"] = None
+        live.save_ride_workout()
+        assert not os.path.exists(path)
+        live.finish_ride()
+        live.close()
+
+    def test_no_workout_without_a_ride(self, tmp_path):
+        live = tl.Live(str(tmp_path))
+        live.status["workout"] = self.WO
+        live.save_ride_workout()
+        assert not os.path.exists(os.path.join(str(tmp_path), "workout.json"))
+        live.close()
+
+    def test_ftp_test_leaves_it_out(self, tmp_path):
+        live = tl.Live(str(tmp_path))
+        live.status["workout"] = self.WO
+        live.start_ride(workout=False)
+        assert not os.path.exists(os.path.join(str(tmp_path), "workout.json"))
+        live.finish_ride()
+        live.close()
+
+    def test_log_names_it_and_serves_it(self, tmp_path):
+        rides = str(tmp_path / "rides")
+        csv_path = write_ride(rides, "x2max_1", [210] * 600)
+        log = tlog.TrainingLog(rides, str(tmp_path / "c.json"))
+        assert log.rides()[0]["workout"] is None
+        with open(tlog.workout_path(csv_path), "w") as fh:
+            json.dump(self.WO, fh)
+        os.utime(tlog.workout_path(csv_path), (1, 1))         # a new stamp even within the same second
+        assert log.rides()[0]["workout"] == "Sweet spot"
+        assert log.workout_file("x2max_1/session_1hz.csv") == tlog.workout_path(csv_path)
+        assert log.workout_file("../x/session_1hz.csv") is None
+        lv = tl.Live(str(tmp_path / "rides" / "x2max_now"))
+        lv.log = log
+
+        async def go():
+            async with serve(lv) as port:
+                code, _, body = await request(port, "GET", "/log/workout.json?id=x2max_1/session_1hz.csv")
+                assert code == 200 and json.loads(body)["name"] == "Sweet spot"
+                code, _, _ = await request(port, "GET", "/log/workout.json?id=x2max_2/session_1hz.csv")
+                assert code == 404
+        asyncio.run(go())
+        lv.close()
+
+
+class TestRideWorkoutFollowsTheRide:
+    WO = TestRideWorkout.WO
+
+    def test_resume_saves_the_workout_loaded_after_finish(self, tmp_path):
+        live = tl.Live(str(tmp_path))
+        live.status["connected"] = True
+        live.start_ride()
+        live.vals["power_w"] = (200, __import__("time").monotonic())
+        live.tick()
+        live.finish_ride()
+        live.status["workout"] = self.WO
+        assert live.resume_ride()
+        assert os.path.exists(os.path.join(str(tmp_path), "workout.json"))
+        live.finish_ride()
+        live.close()
+
+    def test_an_ftp_test_ride_saves_none_until_it_is_stopped(self, tmp_path):
+        from ftp_test import FtpTests
+        live = tl.Live(str(tmp_path))
+        live.ftp_tests = FtpTests(live, str(tmp_path / "ftp.json"))
+        live.status["workout"] = self.WO
+        live.ftp_tests.start(200)
+        path = os.path.join(str(tmp_path), "workout.json")
+        live.ftp_tests.test = {**live.ftp_tests.test, "state": "done"}
+        live.save_ride_workout()                         # loading a workout after the test is done
+        assert not os.path.exists(path)
+        live.ftp_tests.cancel()                          # the ride carries on as a normal ride
+        assert os.path.exists(path)
+        live.finish_ride()
+        live.close()

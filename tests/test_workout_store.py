@@ -1,6 +1,7 @@
 """The loaded workout lives in the logger, so the laptop and a phone follow the same steps."""
 import asyncio
 import json
+import os
 
 import pytest
 
@@ -68,3 +69,12 @@ def test_demo_keeps_it_in_memory(tmp_path):
     assert lv.status["workout"]["name"] == "Sweet spot"
     assert not (tmp_path / "config").exists()
     lv.close()
+
+
+def test_loading_mid_ride_saves_it_with_the_ride(live):
+    os.makedirs(live.out_dir, exist_ok=True)
+    live.start_ride()
+    assert post(live, json.dumps(WO).encode()) == 200
+    with open(live.sess_path.replace("session_1hz.csv", "workout.json")) as fh:
+        assert json.load(fh)["name"] == "Sweet spot"
+    live.finish_ride()

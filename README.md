@@ -23,6 +23,7 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   src/review/         Ride review, its summary for Claude and Ask Claude
   src/voice/          spoken cues: what to say when (cues.ts), the browser's voice (speak.ts), Settings › Voice
   src/import/         reading ride files (.fit / .tcx / .gpx / CSV) for a review
+  src/stats/          Stats page (#stats): every number of a ride and how precisely it followed its workout
   src/past/           Past rides page (#rides): the training log and every ride, pick one to review
   src/log/            training log: ride load, fitness / fatigue / form, power curve, its chart
   src/backend/        which build this is (mode.ts) and the one way the pages talk to their backend (api.ts)

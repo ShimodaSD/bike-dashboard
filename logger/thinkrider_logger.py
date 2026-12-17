@@ -403,9 +403,10 @@ class Live:
     def recording(self):
         return self.status["ride"]["state"] == "recording"
 
-    def start_ride(self, kg=None, ftp=None):
+    def start_ride(self, kg=None, ftp=None, workout=True):
         """kg: the rider's weight from the dashboard, saved with the ride (CSV + .FIT).
-        ftp: the dashboard's FTP, saved in the CSV so the training log knows the ride's load."""
+        ftp: the dashboard's FTP, saved in the CSV so the training log knows the ride's load.
+        workout: save the loaded workout with the ride (False for the FTP test, which has its own steps)."""
         if self.recording:
             return
         n = self.status["ride"]["n"] + 1
@@ -422,6 +423,8 @@ class Live:
                                "paused": False, "kg": kg, "ftp": ftp}
         if self.ftp_tests:
             self.ftp_tests.on_ride_start()
+        if workout:
+            self.save_ride_workout()
         print(f"Ride {n} started")
         self.broadcast("init", {"history": [], "laps": self.laps, "status": self.status})
 
@@ -445,6 +448,25 @@ class Live:
         self.broadcast("status", self.status)
         return self.fit_path
 
+    def save_ride_workout(self):
+        """Keep the workout being followed next to the ride's CSV (session_1hz_2.csv ->
+        workout_2.json), so the Stats page can compare the ride with its plan later. Called at
+        Start, Resume, when an FTP test is stopped (the ride carries on with the workout) and when
+        the workout is loaded or removed mid-ride: the last one counts, as on Live. An FTP test ride
+        follows the test's own steps, so nothing is saved while one is on."""
+        if not self.recording or not self.sess_path or (self.ftp_tests and self.ftp_tests.test):
+            return
+        path = training_log.workout_path(self.sess_path)
+        wo = self.status.get("workout")
+        try:
+            if wo:
+                with open(path, "w") as fh:
+                    json.dump(wo, fh)
+            elif os.path.exists(path):
+                os.remove(path)
+        except OSError as e:
+            print(f"Could not save the ride's workout: {e}")
+
     def resume_ride(self):
         """Resume button: carry on with the ride that was just finished. Samples keep
         their numbering (the time in between counts as a pause), the CSV is appended
@@ -457,6 +479,7 @@ class Live:
                                "paused": False}
         if self.ftp_tests:
             self.ftp_tests.on_ride_resume()
+        self.save_ride_workout()
         print(f"Ride {self.status['ride']['n']} resumed")
         self.broadcast("status", self.status)
         return True
@@ -949,6 +972,15 @@ async def handle_http(reader, writer, live: Live):
                 ctype, code = "text/csv", "200 OK"
             else:
                 body, ctype, code = b"no such ride", "text/plain", "404 Not Found"
+        elif path == "/log/workout.json" and live.log:
+            # Stats page: the workout a ride followed, saved at Start (none: 404)
+            src = live.log.workout_file(params.get("id"))
+            if src:
+                with open(src, "rb") as fh:
+                    body = fh.read()
+                ctype, code = "application/json", "200 OK"
+            else:
+                body, ctype, code = b"no workout", "text/plain", "404 Not Found"
         elif path == "/log/garmin" and live.log and live.coach:
             # Garmin cycling activities from the last year that weren't recorded here
             try:
