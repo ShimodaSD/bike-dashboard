@@ -175,7 +175,9 @@ input[aria-invalid=true] { border-color: var(--critical); }
 .strip.done { background: var(--done-tint); border-color: #2c5a25; color: var(--text-primary); }
 .strip .what { display: flex; flex-direction: column; font-weight: 600; }
 .strip .what small { font-weight: 400; font-size: 13px; color: var(--text-secondary); word-break: break-all; }
-.strip .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.strip .actions { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.strip .send { display: flex; flex-direction: column; gap: 4px; max-width: 240px; }
+.strip .send small { font-size: 12px; line-height: 1.35; color: var(--text-secondary); text-wrap: pretty; }
 .strip .flash { margin-left: auto; font-weight: 600; color: var(--text-primary); }
 .strip .hint { flex-basis: 100%; color: var(--text-secondary); font-size: 13px; }
 .strip .hint.next { color: var(--warning); }
