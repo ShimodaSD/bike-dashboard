@@ -16,6 +16,7 @@ export interface LogRide {                       // a ride recorded on this comp
   id: string; start: string | null; secs: number; moving: number; km: number; kj: number;
   avg_w: number | null; np_w: number | null; max_w: number | null; avg_hr: number | null; max_hr: number | null;
   best: Record<string, number>; ftp_w: number | null; kg: number | null;
+  workout?: string | null;                       // the workout it followed, saved at Start (Stats page)
 }
 export interface GarminLogRide {                 // a Garmin cycling activity not recorded here (logger/garmin_rides.py)
   id: number; date: string | null; name: string | null; type: string; duration_min: number | null;

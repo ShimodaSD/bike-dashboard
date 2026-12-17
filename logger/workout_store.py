@@ -74,3 +74,4 @@ class WorkoutStore:
             except OSError as e:
                 print(f"Could not save the workout: {e}")
         self.live.set_status(workout=wo)
+        self.live.save_ride_workout()                 # the ride in progress follows it from now on

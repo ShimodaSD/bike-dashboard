@@ -1,4 +1,4 @@
-// The page shown, from the URL hash: the live dashboard (no hash), Training, Past rides, Devices or
+// The page shown, from the URL hash: the live dashboard (no hash), Training, Stats, Past rides, Devices or
 // Settings. The hash is an outside store (back / forward, links, another tab's link), read with
 // useSyncExternalStore. The logger keeps recording whichever page is open.
 // Where the browser has View Transitions, the page change is a short cross-fade (none when the system
@@ -6,12 +6,13 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 
-export type Route = 'live' | 'train' | 'rides' | 'devices' | 'settings';
+export type Route = 'live' | 'train' | 'stats' | 'rides' | 'devices' | 'settings';
 export const RIDES_HASH = '#rides';
 
 export const PAGES: readonly { route: Route; hash: string; label: string }[] = [
   { route: 'live', hash: '#', label: 'Live' },
   { route: 'train', hash: '#train', label: 'Training' },
+  { route: 'stats', hash: '#stats', label: 'Stats' },
   { route: 'rides', hash: RIDES_HASH, label: 'Past rides' },
   { route: 'devices', hash: '#devices', label: 'Devices' },
   { route: 'settings', hash: '#settings', label: 'Settings' },

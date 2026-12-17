@@ -63,7 +63,7 @@ function parseErg(text: string, unit: Segment['unit']): Segment[] {
   for (const line of body.split(/\r?\n/)) {
     if (/^\s*\[/.test(line)) break;
     const [m, v] = line.trim().split(/\s+/).map(Number);
-    if (Number.isFinite(m) && Number.isFinite(v)) pts.push([m * 60, unit === 'w' ? v : v / 100]);
+    if (Number.isFinite(m) && Number.isFinite(v)) pts.push([Math.round(m * 60), unit === 'w' ? v : v / 100]);   // whole seconds, as recorded
   }
   const segs: Segment[] = [];
   for (let i = 1; i < pts.length; i++) {

@@ -20,7 +20,7 @@
 // rendering. Effects are kept for real outside systems only: feeding the uPlot charts, document key
 // handling, the device scan while the Devices page is open, and the trainer / audio.
 //
-// Pages (hooks/route.ts, nav/nav.tsx): Live, Training, Past rides, Devices, Settings, picked by the
+// Pages (hooks/route.ts, nav/nav.tsx): Live, Training, Stats, Past rides, Devices, Settings, picked by the
 // URL hash. The feed and the ride buttons live above the pages, so a ride keeps recording and stays
 // in reach on every page.
 import { memo, useState, useEffect, useRef, useMemo, type CSSProperties, type ReactNode } from 'react';
@@ -37,6 +37,7 @@ import { TimeInHrZone, TimeInZone } from './review/zones';
 import { HR_DEFAULT, hrZoneColor, hrZoneOf, hrZones, timeInHrZones, type HrSettings, type HrZone } from './hr/zones';
 import { HrZonesSettings } from './hr/hr-settings';
 import { PastRides } from './past/past-rides';
+import { StatsPage } from './stats/stats-page';
 import { LEVELS, PROFILE_SOURCE, fmtWkg, levelOf, wkgOf, type ProfileSex } from './util/profile';
 import { useRoute, goLive, type Route } from './hooks/route';
 import { useKeepScreenOn } from './hooks/wake-lock';
@@ -788,6 +789,16 @@ export function App() {
     setLocalWo(w);
     void send('/workout', w ? JSON.stringify(w) : '');
   };
+  // The workout the ride on screen followed: the last one loaded while it recorded, kept after Finish,
+  // so loading the next session's workout doesn't change how the finished ride is judged.
+  // Kept with the ride it belongs to (logger run folder + ride number): a browser that didn't watch
+  // this ride record falls back to the loaded workout, as before.
+  const rideId = `${ride.dir ?? ''}:${ride.n ?? 0}`;
+  const [rideWoKept, setRideWoKept] = useStored<{ ride: string; wo: Workout | null } | null>('rideWorkout', null);
+  useEffect(() => {
+    if (mode === 'recording' && (rideWoKept?.ride !== rideId || rideWoKept.wo !== wo)) setRideWoKept({ ride: rideId, wo });
+  }, [mode, wo, rideId]); // eslint-disable-line react-hooks/exhaustive-deps -- written while recording only
+  const rideWo = mode === 'finished' && rideWoKept?.ride === rideId ? rideWoKept.wo : wo;
   const [woSound, setWoSound] = useStored('workoutSound', true);
   const [voice, setVoice] = useVoiceSettings();
   const [ftpHide] = useStored('ftpHideLive', false);
@@ -936,6 +947,9 @@ export function App() {
         If it was stopped, start it again with <b>Start X2Max</b>. Retrying…</div>}
       {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }} builder={{ ftp, setWo }}
                                  ftpTest={{ ftpStatus, ftp, setFtp, recording: mode === 'recording', startArmed: testArmed, onStart: startTest }} />
+      : page === 'stats' ? <StatsPage ftp={ftp} kg={rideKg} loaded={wo} log={!WEB}
+                                     current={hist.length ? { hist, version, ftp, recording: mode === 'recording',
+                                                              wo: ftpRun ? testWo : rideWo, label: ftpRun ? 'This FTP test' : undefined } : null} />
       : page === 'rides' ? <PastRides rider={{ ftp, kg, sex, hrZones: hrZ }} coach={online ? status.coach : undefined} garmin={!WEB}
                                      log={{ setFtp, results: status.ftp?.results ?? NO_FTP_RESULTS, hr: hrSet }} />
       : page === 'devices' ? <section className="page" aria-labelledby="devices-h">
@@ -954,7 +968,7 @@ export function App() {
       {showCtl && <ClimbBand ctl={ctl} ftp={ftp} follow={woDrives} />}
       {activeWo && mode !== 'finished' ? <WorkoutBand wo={activeWo} t={woT} mode={mode} ftp={ftp} sound={beepOn}
                             onRemove={testing ? undefined : () => setWo(null)} paused={paused} {...reading} /> : null}
-      {mode === 'finished' && hist.length > 0 && <RideReview hist={hist} st={st} ftp={ftp} workout={wo} woStart={0} ftpTest={!!ftpRun}
+      {mode === 'finished' && hist.length > 0 && <RideReview hist={hist} st={st} ftp={ftp} workout={rideWo} woStart={0} ftpTest={!!ftpRun}
                                                                    coach={online ? status.coach : undefined} laps={laps} source="live"
                                                                    kg={rideKg} kgFrom={ride.kg != null ? 'ride' : 'settings'} sex={sex} hrZones={hrZ} />}
       <Hero noTrainer={noTrainer} hist={hist} laps={laps} st={st} ftp={ftp} preview={mode === 'recording' && !paused ? null : preview} mode={mode}
@@ -962,7 +976,7 @@ export function App() {
       <Stats hist={hist} st={st} ftp={ftp} kg={rideKg} more={more} setMore={setMore} mode={mode} />
       <section className="main">
         <Charts hist={hist} laps={laps} ftp={ftp} win={win} setWin={setWin} version={version}
-                workout={testing || (ftpRun && mode === 'finished') ? testWo : wo} />
+                workout={testing || (ftpRun && mode === 'finished') ? testWo : rideWo} />
         <div className="side">
           <TimeInZone st={st} ftp={ftp} />
           {hrZ && hrTiz && <TimeInHrZone zones={hrZ} tiz={hrTiz} />}

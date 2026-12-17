@@ -8,6 +8,7 @@ for older rides, from the FTP test history or an FTP the rider picks.
 
     GET /log               {"rides": [...newest first]}
     GET /log/ride.csv?id=  one ride's 1 Hz CSV, for the Ride review
+    GET /log/workout.json?id=  the workout a ride followed (saved at Start), for the Stats page
     GET /log/garmin        Garmin cycling activities that aren't one of these rides
 """
 import csv
@@ -27,6 +28,22 @@ def _f(v):
     try:
         return None if v in (None, "") else float(v)
     except ValueError:
+        return None
+
+
+def workout_path(csv_path):
+    """Where a ride's workout is kept: session_1hz.csv -> workout.json, session_1hz_2.csv -> workout_2.json."""
+    folder, name = os.path.split(csv_path)
+    return os.path.join(folder, "workout" + name[len("session_1hz"):-len(".csv")] + ".json")
+
+
+def workout_name(csv_path):
+    """The name of the workout a ride followed, or None."""
+    try:
+        with open(workout_path(csv_path)) as fh:
+            wo = json.load(fh)
+        return wo.get("name") or "Workout" if isinstance(wo, dict) else None
+    except (OSError, ValueError):
         return None
 
 
@@ -116,7 +133,11 @@ class TrainingLog:
                     st = os.stat(path)
                 except OSError:
                     continue
-                stamp = [st.st_size, int(st.st_mtime)]
+                try:
+                    wo_mtime = int(os.stat(workout_path(path)).st_mtime)
+                except OSError:
+                    wo_mtime = None
+                stamp = [st.st_size, int(st.st_mtime), wo_mtime]
                 hit = self.cache.get(rid)
                 if hit and hit.get("stamp") == stamp:
                     continue
@@ -125,7 +146,7 @@ class TrainingLog:
                 except (OSError, ValueError, csv.Error):
                     s = None
                 demo = os.path.exists(os.path.join(os.path.dirname(path), DEMO_MARK))
-                self.cache[rid] = {"stamp": stamp, "ride": s and {**s, "id": rid, "demo": demo}}
+                self.cache[rid] = {"stamp": stamp, "ride": s and {**s, "id": rid, "demo": demo, "workout": workout_name(path)}}
                 changed = True
             for rid in set(self.cache) - seen:             # folder deleted
                 del self.cache[rid]
@@ -147,6 +168,13 @@ class TrainingLog:
             return None
         path = os.path.join(self.rides_dir, folder, name)
         return path if os.path.isfile(path) else None
+
+
+    def workout_file(self, rid):
+        """The saved workout of a ride from rides(), or None."""
+        src = self.csv_path(rid)
+        path = src and workout_path(src)
+        return path if path and os.path.isfile(path) else None
 
 
 def garmin_only(garmin_rows, local_rides, same_ride):

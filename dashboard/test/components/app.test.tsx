@@ -498,6 +498,60 @@ describe('Ask Claude', () => {
   });
 });
 
+describe('Stats page', () => {
+  const WO = { name: 'Sweet spot', total: 600, segs: [
+    { dur: 300, lo: 0.5, hi: 0.5, unit: 'ftp', cad: null, name: 'Warm-up' },
+    { dur: 300, lo: 0.9, hi: 0.9, unit: 'ftp', cad: null, name: 'Steady' }] };
+
+  it('compares this ride with its workout, step by step', async () => {
+    window.location.hash = '#stats';
+    localStorage.setItem('x2max.ftp', '200');
+    await renderApp({ ...finished(), workout: WO } as Status, ride([...Array(300).fill(100), ...Array(300).fill(180)]));
+    const page = screen.getByRole('region', { name: 'Stats' });
+    expect(within(page).getByRole('combobox', { name: 'Ride' })).toHaveDisplayValue(/This ride · Sweet spot/);
+    expect(within(page).getByRole('region', { name: /Precision/ })).toHaveTextContent('100%Spot on');
+    const steps = within(page).getByRole('region', { name: 'Step by step' });
+    expect(within(steps).getAllByRole('row')).toHaveLength(3);
+    expect(within(steps).getAllByText('180 W', { selector: 'td' })).toHaveLength(2);           // target and average
+    expect(within(page).getByRole('region', { name: /All stats/ })).toHaveTextContent('Normalized power');
+  });
+
+  it('keeps judging a finished ride against the workout it followed', async () => {
+    window.location.hash = '#stats';
+    const st = { ...finished(), workout: { ...WO, name: 'Tomorrow' } } as Status;
+    localStorage.setItem('x2max.rideWorkout', JSON.stringify({ ride: `${st.ride.dir}:${st.ride.n}`, wo: WO }));
+    await renderApp(st, ride(Array(600).fill(150)));
+    expect(screen.getByRole('combobox', { name: 'Ride' })).toHaveDisplayValue(/This ride · Sweet spot/);
+    expect(screen.getByRole('button', { name: 'Compare with Tomorrow' })).toBeInTheDocument();
+  });
+
+  it('a workout kept from another ride doesn’t stick to this one', async () => {
+    window.location.hash = '#stats';
+    localStorage.setItem('x2max.rideWorkout', JSON.stringify({ ride: 'old:1', wo: { ...WO, name: 'Last week' } }));
+    await renderApp({ ...finished(), workout: WO } as Status, ride(Array(600).fill(150)));
+    expect(screen.getByRole('combobox', { name: 'Ride' })).toHaveDisplayValue(/This ride · Sweet spot/);
+  });
+
+  it('opens a saved ride with the workout saved with it', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const path = String(input).split('?')[0];
+      const start = new Date(Date.UTC(2026, 10, 1, 18));
+      if (path === '/log') return new Response(JSON.stringify({ rides: [{ id: 'x2max_a/session_1hz.csv', start: start.toISOString(), secs: 600,
+        moving: 600, km: 5, kj: 100, avg_w: 150, np_w: 150, max_w: 200, avg_hr: null, max_hr: null, best: {}, ftp_w: 200, kg: null, workout: 'Sweet spot' }] }));
+      if (path === '/log/ride.csv') return new Response(['t,timestamp_utc,lap,power_w,cadence_rpm,speed_kmh,heart_rate_bpm,distance_m,energy_kj,grade_pct,weight_kg,ftp_w']
+        .concat(Array.from({ length: 600 }, (_, i) => `${i},${new Date(+start + i * 1000).toISOString()},1,${i < 300 ? 100 : 160},90,30,,${i * 8},0,,,200`)).join('\n'));
+      if (path === '/log/workout.json') return new Response(JSON.stringify(WO));
+      return new Response('ok');
+    });
+    window.location.hash = '#stats';
+    await renderApp();
+    const prec = await screen.findByRole('region', { name: /Precision · Sweet spot/ }, { timeout: 3000 });
+    expect(posted()).toContain('/log/workout.json?id=x2max_a%2Fsession_1hz.csv');
+    expect(prec).toHaveTextContent('Off plan');                // 160 W for 180 W in the second half
+    expect(prec).toHaveTextContent('easier than planned');
+  });
+});
+
 describe('Past rides page', () => {
   const garminOn = { ...status(), coach: { claude: true, garmin: true, model: 'claude-opus-5-5' } };
   const rides = [
