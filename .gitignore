@@ -255,10 +255,10 @@ node_modules/
 rides/
 x2max_*/
 
-# Local settings written by the logger (devices.json)
+# Local settings written by the logger (FTP results, climb feel, workout, phone key)
 config/
 
-# Trainer / heart-rate device picked on the dashboard (thinkrider_logger.py)
+# Where older versions kept the picked devices
 devices.json
 
 
