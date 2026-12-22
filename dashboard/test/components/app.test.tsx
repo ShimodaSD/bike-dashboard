@@ -526,6 +526,7 @@ describe('Stats page', () => {
   });
 
   it('remembers the workout loaded while the ride recorded', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});          // jsdom has none; the page goes to the top on Finish
     window.location.hash = '#stats';
     const rec = recording(), done = { ...finished(), ride: { ...rec.ride, state: 'finished' } };
     await renderApp({ ...rec, workout: { ...WO, name: 'First' } } as Status, ride(Array(600).fill(150)));
