@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-ybGIByXgqXhjnCZyAG5cC/mVbAfhOJa+2steKSnVEC8='; style-src 'self' 'sha256-WaRo6jHQ2auuDuKh2NHVRgUFs7GucT7NnUzbLbTtIc8='; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types x2max-xml">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-ybGIByXgqXhjnCZyAG5cC/mVbAfhOJa+2steKSnVEC8='; style-src 'self' 'sha256-8N54NMn1nCXe0vuNGtNWTPZUfaqf/dyrPaCpekv2KIo='; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types x2max-xml">
 <meta name="theme-color" content="#111513">
 <title>Bike Live Training</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20256%20256%22%3E%3Crect%20width%3D%22256%22%20height%3D%22256%22%20rx%3D%2256%22%20fill%3D%22%231a1a19%22%2F%3E%3Cg%20transform%3D%22translate(26%200)%20skewX(-12)%22%3E%3Crect%20x%3D%2220%22%20y%3D%22168%22%20width%3D%2222%22%20height%3D%2248%22%20rx%3D%2211%22%20fill%3D%22%233987e5%22%2F%3E%3Crect%20x%3D%2254%22%20y%3D%22128%22%20width%3D%2222%22%20height%3D%2288%22%20rx%3D%2211%22%20fill%3D%22%233987e5%22%2F%3E%3Crect%20x%3D%2288%22%20y%3D%2240%22%20width%3D%2224%22%20height%3D%22176%22%20rx%3D%2212%22%20fill%3D%22%23f0efec%22%2F%3E%3Ccircle%20cx%3D%22158%22%20cy%3D%22160%22%20r%3D%2246%22%20fill%3D%22none%22%20stroke%3D%22%23f0efec%22%20stroke-width%3D%2224%22%2F%3E%3Ccircle%20cx%3D%22158%22%20cy%3D%22160%22%20r%3D%2212%22%20fill%3D%22%23e66767%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
@@ -770,8 +770,9 @@ button.primary kbd, button.start kbd { background: rgba(19, 23, 26, .12); border
 @media (max-width: 560px) {
   .tile { padding: 12px 14px; border-radius: 18px; }
   .strip { border-radius: 18px; }
-  .nav ul { display: flex; }
-  .nav a { padding: 0 9px; font-size: 13px; }
+  /* six tabs fit from 360px wide, also with the recording dot: small padding, the spare width is shared out */
+  .nav ul { display: flex; gap: 0; }
+  .nav a { padding: 0 3px; font-size: 13px; }
   /* ride buttons in a floating dock */
   .controls { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 8px;
               background: var(--solid); border: 1px solid var(--rim); border-radius: 999px;

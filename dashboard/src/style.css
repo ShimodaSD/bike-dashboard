@@ -758,8 +758,9 @@ button.primary kbd, button.start kbd { background: rgba(19, 23, 26, .12); border
 @media (max-width: 560px) {
   .tile { padding: 12px 14px; border-radius: 18px; }
   .strip { border-radius: 18px; }
-  .nav ul { display: flex; }
-  .nav a { padding: 0 9px; font-size: 13px; }
+  /* six tabs fit from 360px wide, also with the recording dot: small padding, the spare width is shared out */
+  .nav ul { display: flex; gap: 0; }
+  .nav a { padding: 0 3px; font-size: 13px; }
   /* ride buttons in a floating dock */
   .controls { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 8px;
               background: var(--solid); border: 1px solid var(--rim); border-radius: 999px;
