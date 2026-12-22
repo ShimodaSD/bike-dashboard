@@ -3,7 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Settings } from '../../src/app';
+import { Settings } from '../../src/settings/settings';
 import { Train } from '../../src/train/train';
 import type { Workout } from '../../src/types/workout';
 import { HR_DEFAULT, type HrSettings } from '../../src/hr/zones';

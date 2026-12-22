@@ -7,6 +7,8 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { LiveValues, Sample, Status } from '../types/feed';
 import { openFeed } from '../backend/api';
 
+// Instant numbers older than this are ignored (trainer stopped sending).
+export const FRESH_MS = 2500;
 const RECENT_MS = 6000;                  // instant numbers kept for 3 s / 5 s power
 
 // The latest `live` packet, stamped with when it arrived here.

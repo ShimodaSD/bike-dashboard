@@ -20,6 +20,11 @@ logger/               thinkrider_logger.py: the script you run: options, start a
                       coach.py: Ask Claude; garmin_rides.py: Garmin Personal API; env.py: .env keys
                       training_log.py: one summary per ride in rides/, for the training log
 dashboard/            dashboard.html (built, served by the logger) and its React + TypeScript source in src/
+  src/app.tsx         puts the pages together: the ride's state, start / lap / pause / finish, keys
+  src/header/         header: device pills, ride buttons, the countdown before Start
+  src/live/           Live page: number tiles, ride totals, laps, the strip with Download and Send
+  src/devices/        Devices page of the logger's build; src/settings/: Settings page
+  src/ui/             small pieces every page's buttons share
   src/types/          the logger's SSE payloads (feed.ts) and the workout model (workout.ts)
   src/workout/        workout files: reading .zwo / .erg / .mrc, step targets, off-target beep
   src/control/        Trainer control band: grade slider, ERG, workout grades

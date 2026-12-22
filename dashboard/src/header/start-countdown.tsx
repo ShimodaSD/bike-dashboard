@@ -1,0 +1,19 @@
+import { Kbd } from '../ui/controls';
+
+// The countdown between pressing Start and the ride starting: a modal dialog with the seconds left,
+// so the rider sees it from the saddle. Esc, Cancel or S stops it. The number is keyed by the
+// second, so its pop animation plays again each second.
+const openModal = (d: HTMLDialogElement | null) => {
+  if (!d || d.open) return;
+  if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', '');
+};
+export function StartCountdown({ left, what, onCancel }: { left: number; what: string; onCancel: () => void }) {
+  return (
+    <dialog className="countdown" ref={openModal} aria-labelledby="countdown-h"
+            onCancel={e => { e.preventDefault(); onCancel(); }}>
+      <p id="countdown-h" className="cd-what">{what} starts in</p>
+      <p className="cd-n" role="timer" aria-live="assertive" aria-atomic="true">
+        <span key={left}>{left}</span><span className="sr-only"> {left === 1 ? 'second' : 'seconds'}</span></p>
+      <button className="cd-cancel" onClick={onCancel} autoFocus>Cancel <Kbd k="Esc" /></button>
+    </dialog>);
+}

@@ -2,7 +2,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Devices } from '../../src/app';
+import { Devices } from '../../src/devices/devices';
 import { status } from '../fixtures/status';
 import type { FoundDevice } from '../../src/types/feed';
 

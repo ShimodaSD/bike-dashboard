@@ -29,6 +29,9 @@ export function send(path: string, body?: string): Promise<boolean> {
     .then(r => r.ok, () => false);
 }
 
+/** POST a command whose answer doesn't matter here: the feed reports what changed. */
+export const post = (path: string): void => { void send(path); };
+
 /** Where the Download .FIT link points: the logger's file, or the file this tab made. */
 export const fitHref = (): string => (__WEB__ ? getEngine().fitUrl() ?? '#' : '/ride.fit');
 
