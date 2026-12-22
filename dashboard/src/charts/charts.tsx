@@ -112,7 +112,7 @@ const TipRow = ({ col, k, v }: { col: string; k: string; v: string }) => (
 );
 
 interface TipPos { t: number; x: number; y: number }
-function Tooltip({ s, pos, ftp, boxRef }: { s: Sample | null; pos: TipPos | null; ftp: number; boxRef: RefObject<HTMLDivElement> }) {
+function Tooltip({ s, pos, ftp, boxRef }: { s: Sample | null; pos: TipPos | null; ftp: number; boxRef: RefObject<HTMLDivElement | null> }) {
   if (!s || !pos) return null;
   const z = s.power_w > 0 ? ZONES[zoneOf(s.power_w, ftp)].n : '';
   // Beside the pointer, flipped to its left near the right edge. The tip's width is only known

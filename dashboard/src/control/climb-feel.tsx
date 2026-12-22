@@ -28,7 +28,7 @@ const fmtPct = (g: number) => `${g < 0 ? '−' : ''}${Math.abs(g).toFixed(1).rep
 // − / + step 5 %; quick picks for the usual settings.
 function Difficulty({ value }: { value: number }) {
   const [draft, setDraft] = useState<number | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   if (draft !== null && draft === value) setDraft(null);           // confirmed (adjusted while rendering)
   const v = draft ?? value;
   const pick = (n: number) => {

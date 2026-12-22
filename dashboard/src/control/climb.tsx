@@ -36,7 +36,7 @@ const STATE_TXT: Record<ControlState, string> = {
 // A send still pending when the dial goes away (control off, Climb <-> ERG) is dropped, so a
 // late grade can't flip the trainer back to the other mode.
 export function useThrottled(fn: (v: number) => void, gap = 150) {
-  const last = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(), pending = useRef(0);
+  const last = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined), pending = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
   return useCallback((v: number) => {
     pending.current = v;
@@ -57,7 +57,7 @@ interface DialProps {
 }
 function Dial({ label, value, unit, fmt, min, max, step, quick, quickLabel, onSet }: DialProps) {
   const [draft, setDraft] = useState<number | null>(null);       // value picked here, not yet confirmed
-  const draftTimer = useRef<ReturnType<typeof setTimeout>>();
+  const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const send = useThrottled(onSet);
   // the logger confirmed it: drop the draft (adjusted while rendering)
   if (draft !== null && Math.abs(draft - value) < step / 2) setDraft(null);
