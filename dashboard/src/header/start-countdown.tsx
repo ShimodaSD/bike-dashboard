@@ -1,15 +1,17 @@
+import { useCallback } from 'react';
 import { Kbd } from '../ui/controls';
 
 // The countdown between pressing Start and the ride starting: a modal dialog with the seconds left,
 // so the rider sees it from the saddle. Esc, Cancel or S stops it. The number is keyed by the
-// second, so its pop animation plays again each second.
+// second, so its pop animation plays again each second. onGone (stable): the dialog left the page.
 const openModal = (d: HTMLDialogElement | null) => {
   if (!d || d.open) return;
   if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', '');
 };
-export function StartCountdown({ left, what, onCancel }: { left: number; what: string; onCancel: () => void }) {
+export function StartCountdown({ left, what, onCancel, onGone }: { left: number; what: string; onCancel: () => void; onGone: () => void }) {
+  const ref = useCallback((d: HTMLDialogElement | null) => { openModal(d); return onGone; }, [onGone]);
   return (
-    <dialog className="countdown" ref={openModal} aria-labelledby="countdown-h"
+    <dialog className="countdown" ref={ref} aria-labelledby="countdown-h"
             onCancel={e => { e.preventDefault(); onCancel(); }}>
       <p id="countdown-h" className="cd-what">{what} starts in</p>
       <p className="cd-n" role="timer" aria-live="assertive" aria-atomic="true">

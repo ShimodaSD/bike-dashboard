@@ -17,12 +17,12 @@
 // State comes from two external stores read with useSyncExternalStore: the logger's live feed
 // (hooks/feed.ts) and settings in localStorage (hooks/stored.ts). Everything else is derived while
 // rendering. Effects are kept for real outside systems only: feeding the uPlot charts, document key
-// handling, the device scan while the Devices page is open, and the trainer / audio.
+// handling, the ride state on <html>, and the trainer / audio.
 //
 // Pages (hooks/route.ts, nav/nav.tsx): Live, Training, Stats, Past rides, Devices, Settings, picked by the
 // URL hash. The feed and the ride buttons live above the pages, so a ride keeps recording and stays
 // in reach on every page.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { bluetoothMissing, pickDevice, post, send } from './backend/api';
 import { WEB } from './backend/mode';
 import { Charts } from './charts/charts';
@@ -33,7 +33,8 @@ import { Header, type Actions } from './header/header';
 import { StartCountdown } from './header/start-countdown';
 import { useCountdown } from './hooks/countdown';
 import { FRESH_MS, useLiveFeed } from './hooks/feed';
-import { useArmed, useEvent } from './hooks/hooks';
+import { useArmed } from './hooks/hooks';
+import { keepRideWorkout, loadedWorkout, useRideWorkout } from './hooks/ride-workout';
 import { goLive, useRoute, type Route } from './hooks/route';
 import { useStored } from './hooks/stored';
 import { useKeepScreenOn } from './hooks/wake-lock';
@@ -91,21 +92,13 @@ export function App() {
   // The workout is kept by the logger (logger/workout_store.py), so a phone follows the same steps
   // as the laptop. This browser's copy is only used with an older logger that doesn't keep one.
   const [localWo, setLocalWo] = useStored<Workout | null>('workout', null);
-  const wo = status.workout !== undefined ? status.workout : localWo;
+  const wo = loadedWorkout(status, localWo);
   const setWo = (w: Workout | null) => {
     setLocalWo(w);
+    keepRideWorkout(status);
     void send('/workout', w ? JSON.stringify(w) : '');
   };
-  // The workout the ride on screen followed: the last one loaded while it recorded, kept after Finish,
-  // so loading the next session's workout doesn't change how the finished ride is judged.
-  // Kept with the ride it belongs to (logger run folder + ride number): a browser that didn't watch
-  // this ride record falls back to the loaded workout, as before.
-  const rideId = `${ride.dir ?? ''}:${ride.n ?? 0}`;
-  const [rideWoKept, setRideWoKept] = useStored<{ ride: string; wo: Workout | null } | null>('rideWorkout', null);
-  useEffect(() => {
-    if (mode === 'recording' && (rideWoKept?.ride !== rideId || rideWoKept.wo !== wo)) setRideWoKept({ ride: rideId, wo });
-  }, [mode, wo, rideId]); // eslint-disable-line react-hooks/exhaustive-deps -- written while recording only
-  const rideWo = mode === 'finished' && rideWoKept?.ride === rideId ? rideWoKept.wo : wo;
+  const rideWo = useRideWorkout(ride, wo);
   const [woSound, setWoSound] = useStored('workoutSound', true);
   const [voice, setVoice] = useVoiceSettings();
   const [ftpHide] = useStored('ftpHideLive', false);
@@ -203,8 +196,8 @@ export function App() {
   const showCtl = ctl && (status.connected || ctl.enabled || ctl.msg);
 
   // Keys: S start, L lap, F finish, − / + grade or ERG power, on every page. One document listener
-  // for the app's lifetime; useEvent lets it see the current ride and control state.
-  const onKey = useEvent((e: KeyboardEvent) => {
+  // for the app's lifetime; useEffectEvent lets it see the current ride and control state.
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || ['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return;
     const key = e.key.toLowerCase();
     if (e.repeat && 'lfps'.includes(key)) return;      // a held-down letter is one press (− / + may repeat)
@@ -217,7 +210,7 @@ export function App() {
   useEffect(() => {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onKey]);
+  }, []);
 
   // live numbers for the workout band and the tiles' targets: the latest packet while fresh, else the last second.
   // With a power target the Power tile, the band and the target all use one number: at least a 3 s average
@@ -247,7 +240,7 @@ export function App() {
     <div className="wrap">
       <Header status={status} ride={ride} act={act} page={page} onNavigate={onNavigate}
               tools={!TOUCH && <MiniButton />} />
-      {countdown.left != null && <StartCountdown left={countdown.left} what={countdownWhat} onCancel={countdown.cancel} />}
+      {countdown.left != null && <StartCountdown left={countdown.left} what={countdownWhat} onCancel={countdown.cancel} onGone={countdown.clear} />}
       <Nav page={page} recording={mode === 'recording'} paused={paused} seconds={hist.length} onNavigate={onNavigate} />
       {WEB && <WebNotice />}
       {!online && <div className="offline" role="alert">The dashboard lost contact with the logger.

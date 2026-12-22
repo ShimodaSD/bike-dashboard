@@ -6,6 +6,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { LiveValues, Sample, Status } from '../types/feed';
 import { openFeed } from '../backend/api';
+import { keepRideWorkout } from './ride-workout';
 
 // Instant numbers older than this are ignored (trainer stopped sending).
 export const FRESH_MS = 2500;
@@ -43,6 +44,7 @@ function createFeed() {
         set({ now: { ...v, at } });
       },
       init: d => {
+        keepRideWorkout(d.status);
         hist.length = 0; hist.push(...d.history);
         set({ laps: d.laps, status: d.status, online: true, version: snap.version + 1 });
       },
@@ -52,7 +54,7 @@ function createFeed() {
       },
       preview: p => set({ preview: p }),
       laps: laps => set({ laps, version: snap.version + 1 }),
-      status: status => set({ status }),
+      status: status => { keepRideWorkout(status); set({ status }); },
       error: () => { if (snap.online) set({ online: false }); },
     });
   }

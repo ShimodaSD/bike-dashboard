@@ -1,13 +1,5 @@
 // Small hooks shared by the dashboard.
-import { useCallback, useInsertionEffect, useRef, useState } from 'react';
-
-// A stable function that always runs the latest `fn` (what React 19's useEffectEvent does).
-// For document listeners that must see current props without re-subscribing on every render.
-export function useEvent<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
-  const ref = useRef(fn);
-  useInsertionEffect(() => { ref.current = fn; });
-  return useCallback((...args: A) => ref.current(...args), []);
-}
+import { useState } from 'react';
 
 // A button that needs a second press within ARM_MS (Finish, Start over an unsaved ride, Clear...).
 // `press(action)` arms on the first press and runs `action` on the second. A second press that

@@ -525,6 +525,16 @@ describe('Stats page', () => {
     expect(screen.getByRole('button', { name: 'Compare with Tomorrow' })).toBeInTheDocument();
   });
 
+  it('remembers the workout loaded while the ride recorded', async () => {
+    window.location.hash = '#stats';
+    const rec = recording(), done = { ...finished(), ride: { ...rec.ride, state: 'finished' } };
+    await renderApp({ ...rec, workout: { ...WO, name: 'First' } } as Status, ride(Array(600).fill(150)));
+    latestStream().emit('status', { ...rec, workout: WO });                              // swapped mid-ride
+    latestStream().emit('status', { ...done, workout: WO });
+    latestStream().emit('status', { ...done, workout: { ...WO, name: 'Tomorrow' } });    // for the next ride
+    expect(screen.getByRole('combobox', { name: 'Ride' })).toHaveDisplayValue(/This ride · Sweet spot/);
+  });
+
   it('a workout kept from another ride doesn’t stick to this one', async () => {
     window.location.hash = '#stats';
     localStorage.setItem('x2max.rideWorkout', JSON.stringify({ ride: 'old:1', wo: { ...WO, name: 'Last week' } }));

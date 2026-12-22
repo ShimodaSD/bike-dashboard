@@ -67,6 +67,21 @@ describe('Trainer control band', () => {
     expect(posted()).toEqual(['/control/grade?pct=1', '/control/grade?pct=2.5']);
   });
 
+  it('a slider value still waiting is dropped when the mode changes or control goes off', () => {
+    const on = control({ enabled: true, state: 'on', grade: 0 });
+    for (const next of [{ ...on, mode: 'erg' as const }, control()]) {
+      vi.mocked(fetch).mockClear();
+      const { rerender, unmount } = render(<ClimbBand ctl={on} ftp={200} follow={null} />);
+      const slider = screen.getByRole('slider', { name: 'Grade' });
+      fireEvent.change(slider, { target: { value: '2' } });
+      fireEvent.change(slider, { target: { value: '4' } });               // waits for the 150 ms
+      rerender(<ClimbBand ctl={next} ftp={200} follow={null} />);
+      act(() => vi.advanceTimersByTime(1000));
+      expect(posted()).toEqual(['/control/grade?pct=2']);
+      unmount();
+    }
+  });
+
   it('ERG: quick targets from FTP within the trainer range', async () => {
     const user = userEvent.setup({ delay: null });
     render(<ClimbBand ctl={control({ enabled: true, state: 'on', mode: 'erg', power_w: 200, power_range: [80, 250] })} ftp={300} follow={null} />);
