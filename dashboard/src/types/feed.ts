@@ -1,4 +1,4 @@
-// What logger/thinkrider_logger.py sends on GET /events (Server-Sent Events).
+// What the logger (live_state.py, web_server.py) sends on GET /events (Server-Sent Events).
 // Keep in step with Live.now(), Live.tick(), Live.status, Devices and ControlBase.snapshot().
 import type { Workout } from './workout';
 import type { CoachStatus } from './coach';

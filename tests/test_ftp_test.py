@@ -3,12 +3,13 @@ results on this computer, and the /ftp-test buttons."""
 import asyncio
 import json
 import os
+import time
 from datetime import datetime
 
 import pytest
 
 import ftp_test
-import thinkrider_logger as tl
+import live_state
 from helpers.http import next_event, open_events, request, serve
 
 START, END = ftp_test.test_window()
@@ -16,7 +17,7 @@ START, END = ftp_test.test_window()
 
 @pytest.fixture
 def live(tmp_path):
-    lv = tl.Live(str(tmp_path / "ride"))
+    lv = live_state.Live(str(tmp_path / "ride"))
     os.makedirs(lv.out_dir, exist_ok=True)
     lv.status["connected"] = True
     lv.ftp_tests = ftp_test.FtpTests(lv, str(tmp_path / "config" / "ftp_tests.json"))
@@ -28,9 +29,9 @@ def ride(live, seconds, power):
     """`seconds` recorded seconds at `power` (a number or a function of the second)."""
     for _ in range(seconds):
         t = len(live.history)
-        live.vals["power_w"] = (power(t) if callable(power) else power, tl.time.monotonic())
-        live.vals["cadence_rpm"] = (90, tl.time.monotonic())
-        live.vals["heart_rate_bpm"] = (160, tl.time.monotonic())
+        live.vals["power_w"] = (power(t) if callable(power) else power, time.monotonic())
+        live.vals["cadence_rpm"] = (90, time.monotonic())
+        live.vals["heart_rate_bpm"] = (160, time.monotonic())
         live.tick()
 
 
@@ -100,7 +101,7 @@ class TestRunningATest:
             live.ftp_tests.start(220)
             ride(live, END, w)
             live.finish_ride()
-        again = ftp_test.FtpTests(tl.Live(str(tmp_path / "ride")), path)
+        again = ftp_test.FtpTests(live_state.Live(str(tmp_path / "ride")), path)
         assert [r["ftp"] for r in again.results] == [228, 190]
         assert len({r["id"] for r in again.results}) == 2
 
@@ -165,7 +166,7 @@ class TestRunningATest:
 class TestSavedFile:
     def test_missing_or_broken_file_means_no_results(self, tmp_path):
         p = tmp_path / "ftp_tests.json"
-        lv = tl.Live(str(tmp_path))
+        lv = live_state.Live(str(tmp_path))
         assert ftp_test.FtpTests(lv, str(p)).results == []
         p.write_text("{not json")
         assert ftp_test.FtpTests(lv, str(p)).results == []
@@ -175,7 +176,7 @@ class TestSavedFile:
     def test_demo_keeps_results_in_memory(self, tmp_path):
         p = tmp_path / "ftp_tests.json"
         p.write_text(json.dumps({"results": [{"id": "a", "ftp": 250}]}))
-        lv = tl.Live(str(tmp_path))
+        lv = live_state.Live(str(tmp_path))
         ft = ftp_test.FtpTests(lv, str(p), demo=True)
         assert ft.results == []
         ft.results = [{"id": "b", "ftp": 1}]

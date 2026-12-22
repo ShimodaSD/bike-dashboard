@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-import thinkrider_logger as tl
+import live_state
 import workout_store
 from helpers.http import request, serve
 
@@ -17,7 +17,7 @@ WO = {"name": "Sweet spot", "total": 999, "segs": [
 
 @pytest.fixture
 def live(tmp_path):
-    lv = tl.Live(str(tmp_path / "rides"))
+    lv = live_state.Live(str(tmp_path / "rides"))
     lv.workout = workout_store.WorkoutStore(lv, str(tmp_path / "config" / "workout.json"))
     yield lv
     lv.close()
@@ -36,7 +36,7 @@ def test_load_is_shared_saved_and_cleaned(live, tmp_path):
     wo = live.status["workout"]
     assert wo["name"] == "Sweet spot" and wo["total"] == 900          # total is worked out again
     assert "extra" not in wo["segs"][0] and wo["segs"][1]["unit"] == "w"
-    again = workout_store.WorkoutStore(tl.Live(str(tmp_path / "r2")), live.workout.path)
+    again = workout_store.WorkoutStore(live_state.Live(str(tmp_path / "r2")), live.workout.path)
     assert again.live.status["workout"] == wo                          # still there after a restart
 
 
@@ -63,7 +63,7 @@ def test_other_sites_cannot_load_one(live):
 
 
 def test_demo_keeps_it_in_memory(tmp_path):
-    lv = tl.Live(str(tmp_path / "rides"))
+    lv = live_state.Live(str(tmp_path / "rides"))
     st = workout_store.WorkoutStore(lv, str(tmp_path / "config" / "workout.json"), demo=True)
     st.set(WO)
     assert lv.status["workout"]["name"] == "Sweet spot"

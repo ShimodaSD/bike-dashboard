@@ -10,31 +10,37 @@ from unittest import mock
 
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logger"))
-import thinkrider_logger as tl  # noqa: E402
+import ble_scan  # noqa: E402
+import ble_uuids  # noqa: E402
+import connections  # noqa: E402
+import decoders  # noqa: E402
+import device_choice  # noqa: E402
+import fit_file  # noqa: E402
+import live_state  # noqa: E402
 
 
 class LoggerTest(unittest.TestCase):
     def test_indoor_bike_data(self):
         # flags: cadence (0x04) + power (0x40); speed present (bit0 clear)
         pkt = struct.pack("<HHHh", 0x0044, 3250, 180, 215)
-        self.assertEqual(tl.decode_indoor_bike_data(pkt),
+        self.assertEqual(decoders.decode_indoor_bike_data(pkt),
                          {"speed_kmh": 32.5, "cadence_rpm": 90.0, "power_w": 215})
 
     def test_fit_file_is_valid(self):
         hist = [{"timestamp_utc": f"2026-01-01T10:00:{i:02d}+00:00", "power_w": 200,
                  "cadence_rpm": 90, "speed_kmh": 30.0, "heart_rate_bpm": 140,
                  "distance_m": i * 8.3} for i in range(40)]
-        data = tl.build_fit(hist, [0, 20])
+        data = fit_file.build_fit(hist, [0, 20])
         self.assertEqual(data[8:12], b".FIT")
         size = struct.unpack_from("<I", data, 4)[0]
         self.assertEqual(len(data), 14 + size + 2)
-        self.assertEqual(tl.fit_crc(data[:12]), struct.unpack_from("<H", data, 12)[0])
-        self.assertEqual(tl.fit_crc(data), 0)       # CRC over file + its CRC is 0
+        self.assertEqual(fit_file.fit_crc(data[:12]), struct.unpack_from("<H", data, 12)[0])
+        self.assertEqual(fit_file.fit_crc(data), 0)       # CRC over file + its CRC is 0
 
 
     def test_resume_after_finish(self):
         with tempfile.TemporaryDirectory() as tmp:
-            live = tl.Live(tmp)
+            live = live_state.Live(tmp)
             live.status["connected"] = True
             live.update({"power_w": 200, "cadence_rpm": 90, "speed_kmh": 30.0})
             self.assertFalse(live.resume_ride())                 # nothing to resume yet
@@ -66,9 +72,9 @@ class FakeAdv:
 
 
 NEARBY = {
-    "T1": (FakeDev("T1", "THINK X2MAX"), FakeAdv("THINK X2MAX", [tl.u16(0x1826)])),
-    "W1": (FakeDev("W1", "Forerunner 165"), FakeAdv("Forerunner 165", [tl.u16(0x180D)])),
-    "W2": (FakeDev("W2", "HRM-Dual"), FakeAdv("HRM-Dual", [tl.u16(0x180D)], -80)),
+    "T1": (FakeDev("T1", "THINK X2MAX"), FakeAdv("THINK X2MAX", [ble_uuids.u16(0x1826)])),
+    "W1": (FakeDev("W1", "Forerunner 165"), FakeAdv("Forerunner 165", [ble_uuids.u16(0x180D)])),
+    "W2": (FakeDev("W2", "HRM-Dual"), FakeAdv("HRM-Dual", [ble_uuids.u16(0x180D)], -80)),
 }
 
 
@@ -103,10 +109,10 @@ class DevicePickerTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        patches = [mock.patch.object(tl, "BleakScanner", FakeScanner),
-                   mock.patch.object(tl, "BleakClient", FakeClient),
-                   mock.patch.object(tl, "DEVICES_FILE", os.path.join(self.tmp, "devices.json")),
-                   mock.patch.object(tl, "dump_gatt", mock.AsyncMock())]
+        patches = [mock.patch.object(ble_scan, "BleakScanner", FakeScanner),
+                   mock.patch.object(connections, "BleakClient", FakeClient),
+                   mock.patch.object(device_choice, "DEVICES_FILE", os.path.join(self.tmp, "devices.json")),
+                   mock.patch.object(connections, "dump_gatt", mock.AsyncMock())]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -117,13 +123,13 @@ class DevicePickerTest(unittest.TestCase):
                                      hr_name=None, scan_time=1, out=self.tmp, **kw)
 
         async def go():
-            tl.BLE_LOCK = asyncio.Lock()
-            live = tl.Live(self.tmp)
-            devs = tl.Devices(live, args)
+            ble_scan.BLE_LOCK = asyncio.Lock()
+            live = live_state.Live(self.tmp)
+            devs = device_choice.Devices(live, args)
             w = mock.Mock()
-            devs.runners = {"trainer": lambda: tl.trainer_loop(args, live, devs, w, w, 0),
-                            "hr": lambda: tl.hr_loop(args, live, devs, w, w, 0)}
-            for r in tl.ROLES:
+            devs.runners = {"trainer": lambda: connections.trainer_loop(args, live, devs, w, w, 0),
+                            "hr": lambda: connections.hr_loop(args, live, devs, w, w, 0)}
+            for r in device_choice.ROLES:
                 devs.start(r)
             await asyncio.sleep(0.05)
             out = await steps(live, devs)

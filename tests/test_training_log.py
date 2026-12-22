@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logger"))
-import thinkrider_logger as tl  # noqa: E402
+import fit_file  # noqa: E402
+import live_state  # noqa: E402
 import training_log as tlog  # noqa: E402
 from garmin_rides import same_ride  # noqa: E402
 from helpers.http import request, serve  # noqa: E402
@@ -22,7 +23,7 @@ def write_ride(rides, folder, powers, name="session_1hz.csv", ftp=None, kg=None,
     os.makedirs(os.path.join(rides, folder), exist_ok=True)
     path = os.path.join(rides, folder, name)
     with open(path, "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=tl.CSV_FIELDS)
+        w = csv.DictWriter(fh, fieldnames=live_state.CSV_FIELDS)
         w.writeheader()
         for i, p in enumerate(powers):
             w.writerow({"t": i, "timestamp_utc": (start + timedelta(seconds=i)).isoformat(timespec="seconds"),
@@ -43,7 +44,7 @@ class TestSummary:
     def test_np_matches_the_fit(self):
         pw = [150 + (i % 90) * 3 for i in range(900)]
         rows = [{"power_w": p, "cadence_rpm": 90, "heart_rate_bpm": None, "speed_kmh": 30} for p in pw]
-        assert tlog.normalized_power(pw) == pytest.approx(tl._summary(rows)["np"])
+        assert tlog.normalized_power(pw) == pytest.approx(fit_file._summary(rows)["np"])
 
     def test_a_ride(self, tmp_path):
         path = write_ride(str(tmp_path), "x2max_1", [200] * 1200 + [0] * 60, ftp=250, kg=72.5, hr=140)
@@ -121,7 +122,7 @@ def test_garmin_rides_recorded_here_are_left_out():
 class TestHttp:
     @pytest.fixture
     def live(self, tmp_path):
-        lv = tl.Live(str(tmp_path / "rides" / "x2max_now"))
+        lv = live_state.Live(str(tmp_path / "rides" / "x2max_now"))
         rides = str(tmp_path / "rides")
         write_ride(rides, "x2max_1", [210] * 600, ftp=240)
         lv.log = tlog.TrainingLog(rides, str(tmp_path / "c.json"), lv)
@@ -148,7 +149,7 @@ class TestHttp:
 
 class TestFtpSaved:
     def test_start_saves_the_ftp_with_each_second(self, tmp_path):
-        live = tl.Live(str(tmp_path))
+        live = live_state.Live(str(tmp_path))
         live.status["connected"] = True
         live.start_ride(kg=70.0, ftp=255)
         live.vals["power_w"] = (200, __import__("time").monotonic())
@@ -161,7 +162,7 @@ class TestFtpSaved:
 
     @pytest.mark.parametrize("q,ftp", [("?ftp=255", 255), ("?ftp=9999", None), ("?ftp=nan", None), ("", None)])
     def test_start_takes_the_ftp_from_the_dashboard(self, tmp_path, q, ftp):
-        live = tl.Live(str(tmp_path))
+        live = live_state.Live(str(tmp_path))
 
         async def go():
             async with serve(live) as port:
@@ -182,7 +183,7 @@ class TestRideWorkout:
         assert tlog.workout_path(os.path.join("r", "f", "session_1hz_3.csv")) == os.path.join("r", "f", "workout_3.json")
 
     def test_start_saves_it_and_removing_it_mid_ride_drops_it(self, tmp_path):
-        live = tl.Live(str(tmp_path))
+        live = live_state.Live(str(tmp_path))
         live.status["workout"] = self.WO
         live.start_ride()
         path = os.path.join(str(tmp_path), "workout.json")
@@ -195,14 +196,14 @@ class TestRideWorkout:
         live.close()
 
     def test_no_workout_without_a_ride(self, tmp_path):
-        live = tl.Live(str(tmp_path))
+        live = live_state.Live(str(tmp_path))
         live.status["workout"] = self.WO
         live.save_ride_workout()
         assert not os.path.exists(os.path.join(str(tmp_path), "workout.json"))
         live.close()
 
     def test_ftp_test_leaves_it_out(self, tmp_path):
-        live = tl.Live(str(tmp_path))
+        live = live_state.Live(str(tmp_path))
         live.status["workout"] = self.WO
         live.start_ride(workout=False)
         assert not os.path.exists(os.path.join(str(tmp_path), "workout.json"))
@@ -220,7 +221,7 @@ class TestRideWorkout:
         assert log.rides()[0]["workout"] == "Sweet spot"
         assert log.workout_file("x2max_1/session_1hz.csv") == tlog.workout_path(csv_path)
         assert log.workout_file("../x/session_1hz.csv") is None
-        lv = tl.Live(str(tmp_path / "rides" / "x2max_now"))
+        lv = live_state.Live(str(tmp_path / "rides" / "x2max_now"))
         lv.log = log
 
         async def go():
@@ -237,7 +238,7 @@ class TestRideWorkoutFollowsTheRide:
     WO = TestRideWorkout.WO
 
     def test_resume_saves_the_workout_loaded_after_finish(self, tmp_path):
-        live = tl.Live(str(tmp_path))
+        live = live_state.Live(str(tmp_path))
         live.status["connected"] = True
         live.start_ride()
         live.vals["power_w"] = (200, __import__("time").monotonic())
@@ -251,7 +252,7 @@ class TestRideWorkoutFollowsTheRide:
 
     def test_an_ftp_test_ride_saves_none_until_it_is_stopped(self, tmp_path):
         from ftp_test import FtpTests
-        live = tl.Live(str(tmp_path))
+        live = live_state.Live(str(tmp_path))
         live.ftp_tests = FtpTests(live, str(tmp_path / "ftp.json"))
         live.status["workout"] = self.WO
         live.ftp_tests.start(200)

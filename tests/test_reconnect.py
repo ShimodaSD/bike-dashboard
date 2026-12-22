@@ -7,7 +7,11 @@ from unittest import mock
 
 import pytest
 
-import thinkrider_logger as tl
+import ble_scan
+import ble_uuids
+import connections
+import device_choice
+import live_state
 import trainer_control as tc
 
 REAL_SLEEP = asyncio.sleep
@@ -37,9 +41,9 @@ class Svc:
         self.uuid, self.characteristics = uuid, chars
 
 
-TRAINER_SVCS = [Svc(tl.u16(0x1826), [Ch(tl.u16(0x2AD2), ["notify"]), Ch(tc.CONTROL_POINT, ["write", "indicate"]),
-                                     Ch(tl.u16(0x2ADA), ["notify"])]),
-                Svc(tl.u16(0x1818), [Ch(tl.u16(0x2A63), ["notify"])])]
+TRAINER_SVCS = [Svc(ble_uuids.u16(0x1826), [Ch(ble_uuids.u16(0x2AD2), ["notify"]), Ch(tc.CONTROL_POINT, ["write", "indicate"]),
+                                     Ch(ble_uuids.u16(0x2ADA), ["notify"])]),
+                Svc(ble_uuids.u16(0x1818), [Ch(ble_uuids.u16(0x2A63), ["notify"])])]
 
 
 class Air:
@@ -47,8 +51,8 @@ class Air:
 
     def __init__(self):
         self.nearby = {
-            "T1": (Dev("T1", "THINK X2MAX"), Adv("THINK X2MAX", [tl.u16(0x1826)])),
-            "W1": (Dev("W1", "Forerunner 165"), Adv("Forerunner 165", [tl.u16(0x180D)])),
+            "T1": (Dev("T1", "THINK X2MAX"), Adv("THINK X2MAX", [ble_uuids.u16(0x1826)])),
+            "W1": (Dev("W1", "Forerunner 165"), Adv("Forerunner 165", [ble_uuids.u16(0x180D)])),
         }
         self.clients = []
         self.fail_connects = 0
@@ -111,11 +115,11 @@ class Air:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     air = Air()
-    monkeypatch.setattr(tl, "BleakScanner", air.scanner())
-    monkeypatch.setattr(tl, "BleakClient", air.client_class())
-    monkeypatch.setattr(tl, "DEVICES_FILE", str(tmp_path / "devices.json"))
-    monkeypatch.setattr(tl, "dump_gatt", mock.AsyncMock())
-    monkeypatch.setattr(tl.asyncio, "sleep", fast_sleep)
+    monkeypatch.setattr(ble_scan, "BleakScanner", air.scanner())
+    monkeypatch.setattr(connections, "BleakClient", air.client_class())
+    monkeypatch.setattr(device_choice, "DEVICES_FILE", str(tmp_path / "devices.json"))
+    monkeypatch.setattr(connections, "dump_gatt", mock.AsyncMock())
+    monkeypatch.setattr(asyncio, "sleep", fast_sleep)
     monkeypatch.setattr(tc, "SEND_GAP", 0.001)
     return types.SimpleNamespace(air=air, tmp=str(tmp_path))
 
@@ -125,15 +129,15 @@ def run(env, steps, control=False):
                                  scan_time=1, out=env.tmp)
 
     async def go():
-        tl.BLE_LOCK = asyncio.Lock()
-        live = tl.Live(env.tmp)
+        ble_scan.BLE_LOCK = asyncio.Lock()
+        live = live_state.Live(env.tmp)
         if control:
             live.control = tc.TrainerControl(live)
-        devs = tl.Devices(live, args)
+        devs = device_choice.Devices(live, args)
         w = mock.Mock()
-        devs.runners = {"trainer": lambda: tl.trainer_loop(args, live, devs, w, w, 0),
-                        "hr": lambda: tl.hr_loop(args, live, devs, w, w, 0)}
-        for r in tl.ROLES:
+        devs.runners = {"trainer": lambda: connections.trainer_loop(args, live, devs, w, w, 0),
+                        "hr": lambda: connections.hr_loop(args, live, devs, w, w, 0)}
+        for r in device_choice.ROLES:
             devs.start(r)
         try:
             return await steps(live, devs)
@@ -186,7 +190,7 @@ def test_trainer_out_of_range_keeps_searching(env):
         await until(lambda: live.status["state"] == "searching")
         await REAL_SLEEP(0.03)
         assert not live.status["connected"]
-        env.air.nearby["T1"] = (Dev("T1", "THINK X2MAX"), Adv("THINK X2MAX", [tl.u16(0x1826)]))
+        env.air.nearby["T1"] = (Dev("T1", "THINK X2MAX"), Adv("THINK X2MAX", [ble_uuids.u16(0x1826)]))
         await until(lambda: live.status["state"] == "connected")
     run(env, steps)
 
@@ -196,12 +200,12 @@ def test_cadence_counters_reset_on_reconnect(env):
     async def steps(live, devs):
         await until(lambda: live.status["state"] == "connected")
         (c,) = env.air.live_clients("T")
-        c.send(tl.u16(0x2A63), struct.pack("<HhHH", 0x20, 200, 100, 0))
+        c.send(ble_uuids.u16(0x2A63), struct.pack("<HhHH", 0x20, 200, 100, 0))
         c.drop()
         await until(lambda: live.status["state"] == "connected" and env.air.live_clients("T"))
         (c,) = env.air.live_clients("T")
         live.vals.pop("cadence_rpm", None)
-        c.send(tl.u16(0x2A63), struct.pack("<HhHH", 0x20, 200, 5000, 100))
+        c.send(ble_uuids.u16(0x2A63), struct.pack("<HhHH", 0x20, 200, 5000, 100))
         assert "cadence_rpm" not in live.vals            # first packet after reconnect: no rpm
     run(env, steps)
 
@@ -210,8 +214,8 @@ def test_packets_update_the_live_numbers(env):
     async def steps(live, devs):
         await until(lambda: live.status["state"] == "connected")
         (c,) = env.air.live_clients("T")
-        c.send(tl.u16(0x2AD2), struct.pack("<HHHh", 0x0044, 3250, 180, 215))
-        c.send(tl.u16(0x2AD2), b"\x44")                  # broken packet: logged, not fatal
+        c.send(ble_uuids.u16(0x2AD2), struct.pack("<HHHh", 0x0044, 3250, 180, 215))
+        c.send(ble_uuids.u16(0x2AD2), b"\x44")                  # broken packet: logged, not fatal
         assert live.now()["power_w"] == 215 and live.packets == 2
     run(env, steps)
 
@@ -220,7 +224,7 @@ def test_hr_drop_reconnects_and_keeps_trainer(env):
     async def steps(live, devs):
         await until(lambda: live.status["hr"]["state"] == "connected")
         (w,) = env.air.live_clients("W")
-        w.send(tl.u16(0x2A37), bytes([0, 128]))
+        w.send(ble_uuids.u16(0x2A37), bytes([0, 128]))
         assert live.now()["heart_rate_bpm"] == 128
         w.drop()
         await until(lambda: live.status["hr"]["state"] != "connected")
@@ -232,7 +236,7 @@ def test_hr_drop_reconnects_and_keeps_trainer(env):
 
 def test_hr_never_takes_the_trainer(env):
     """A trainer that also broadcasts heart rate must not be grabbed a second time as the HR device."""
-    env.air.nearby = {"T1": (Dev("T1", "THINK X2MAX"), Adv("THINK X2MAX", [tl.u16(0x1826), tl.u16(0x180D)]))}
+    env.air.nearby = {"T1": (Dev("T1", "THINK X2MAX"), Adv("THINK X2MAX", [ble_uuids.u16(0x1826), ble_uuids.u16(0x180D)]))}
 
     async def steps(live, devs):
         await until(lambda: live.status["state"] == "connected")

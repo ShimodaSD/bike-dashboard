@@ -8,7 +8,12 @@ smart trainer) and watch a live training dashboard in your browser.
 ```
 Start X2Max.command   double-click to start (macOS); Start X2Max demo.command: no trainer
 scripts/              start.sh: update, install, build if needed, then start the logger
-logger/               thinkrider_logger.py: Bluetooth, recording, .FIT, web server
+logger/               thinkrider_logger.py: the script you run: options, start and stop
+                      live_state.py: the ride being recorded, one sample a second, updates to the dashboard
+                      ble_uuids.py, decoders.py: Bluetooth ids and packets; ble_scan.py: finding devices
+                      device_choice.py: the picked devices; connections.py: connect and reconnect
+                      web_server.py: the dashboard page, its feed and commands; web_access.py: who may use it
+                      fit_file.py: the .FIT writer; demo_ride.py: --demo; paths.py: file locations; ports.py
                       trainer_control.py: climb simulation / ERG over FTMS (off by default)
                       ftp_test.py: the guided FTP test and its saved results
                       fec.py: Tacx FE-C over Bluetooth (control for Tacx trainers without FTMS)
@@ -357,7 +362,7 @@ The browser engine ports the logger's decoders, trainer control, FTP test and `.
 you change one side, change the other.
 
 esbuild strips the types without checking them, so run `pnpm typecheck` before a build.
-The SSE payload types in `dashboard/src/types/feed.ts` mirror what `logger/thinkrider_logger.py`
+The SSE payload types in `dashboard/src/types/feed.ts` mirror what `logger/live_state.py`
 sends: change both together.
 
 The script talks to the page over `GET /events` (Server-Sent Events: `init`,

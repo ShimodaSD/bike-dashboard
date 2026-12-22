@@ -2,10 +2,11 @@
 import asyncio
 import csv
 import os
+import time
 
 import pytest
 
-import thinkrider_logger as tl
+import live_state
 
 
 class Clock:
@@ -19,13 +20,13 @@ class Clock:
 @pytest.fixture
 def clock(monkeypatch):
     c = Clock()
-    monkeypatch.setattr(tl.time, "monotonic", c)
+    monkeypatch.setattr(time, "monotonic", c)
     return c
 
 
 @pytest.fixture
 def live(tmp_path):
-    lv = tl.Live(str(tmp_path))
+    lv = live_state.Live(str(tmp_path))
     lv.status["connected"] = True
     yield lv
     lv.close()
@@ -191,9 +192,9 @@ def test_ticker_runs_once_a_second_and_stops_after_duration(monkeypatch):
         def tick(self):
             ticks.append(clock.t)
 
-    monkeypatch.setattr(tl.time, "monotonic", clock)
-    monkeypatch.setattr(tl.asyncio, "sleep", fake_sleep)
-    asyncio.run(tl.ticker(FakeLive(), 3))
+    monkeypatch.setattr(time, "monotonic", clock)
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    asyncio.run(live_state.ticker(FakeLive(), 3))
     assert len(ticks) == 3 and sleeps == [1.0, 1.0, 1.0]
 
 
@@ -211,9 +212,9 @@ def test_ticker_resyncs_after_laptop_sleep(monkeypatch):
         def tick(self):
             pass
 
-    monkeypatch.setattr(tl.time, "monotonic", clock)
-    monkeypatch.setattr(tl.asyncio, "sleep", fake_sleep)
-    asyncio.run(tl.ticker(FakeLive(), 125))
+    monkeypatch.setattr(time, "monotonic", clock)
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    asyncio.run(live_state.ticker(FakeLive(), 125))
     assert sleeps[1] == 1.0                      # no burst of 120 catch-up ticks
 
 

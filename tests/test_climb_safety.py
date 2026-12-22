@@ -4,7 +4,7 @@ import struct
 
 import pytest
 
-import thinkrider_logger as tl
+import live_state
 import trainer_control as tc
 
 
@@ -49,7 +49,7 @@ def quick(monkeypatch):
 
 def run(fn, tmp_path):
     async def go():
-        live = tl.Live(str(tmp_path))
+        live = live_state.Live(str(tmp_path))
         live.control = tc.TrainerControl(live)
         return await fn(live, live.control)
     return asyncio.run(go())
@@ -237,7 +237,7 @@ def test_short_feature_answer_assumes_both():
 class TestDemoControl:
     def test_on_climb_lose(self, tmp_path):
         async def steps():
-            live = tl.Live(str(tmp_path))
+            live = live_state.Live(str(tmp_path))
             ctl = tc.DemoControl(live)
             ctl.set_enabled(True)
             assert ctl.state == "waiting"
@@ -254,7 +254,7 @@ class TestDemoControl:
 
     def test_turned_off_before_ready_stays_off(self, tmp_path):
         async def steps():
-            live = tl.Live(str(tmp_path))
+            live = live_state.Live(str(tmp_path))
             ctl = tc.DemoControl(live)
             ctl.attach()
             ctl.set_enabled(True)

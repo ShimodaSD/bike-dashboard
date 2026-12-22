@@ -1,6 +1,6 @@
 // The website build's stand-in for the logger: the same live feed (init, sample, live, preview, laps,
 // status) and the same commands (/start, /lap, /control/grade ...), answered in this tab. A port of
-// Live and handle_http() in logger/thinkrider_logger.py (keep them in step), with Bluetooth from
+// Live in logger/live_state.py and handle_http() in logger/web_server.py (keep them in step), with Bluetooth from
 // web/bluetooth.ts, trainer control from web/control.ts, the FTP test from web/ftp-test.ts and the
 // .FIT from web/fit.ts. The ride in progress is kept in this browser every few seconds, so a closed
 // or reloaded tab comes back with it (finished, ready to resume or download).

@@ -6,7 +6,9 @@ import tempfile
 import unittest
 
 import fec
-import thinkrider_logger as tl
+import ble_scan
+import decoders
+import live_state
 import trainer_control as tc
 from test_trainer_control import Ch, Svc
 
@@ -60,8 +62,8 @@ class DecodeTest(unittest.TestCase):
         self.assertEqual((d["cadence_rpm"], d["power_w"]), (88, 291))
 
     def test_logger_knows_the_tacx_service(self):
-        self.assertIs(tl.DECODERS[fec.FEC_NOTIFY], fec.decode)
-        self.assertEqual(tl.device_kind("", [fec.FEC_SVC]), "trainer")
+        self.assertIs(decoders.DECODERS[fec.FEC_NOTIFY], fec.decode)
+        self.assertEqual(ble_scan.device_kind("", [fec.FEC_SVC]), "trainer")
 
 
 class FakeTacx:
@@ -83,7 +85,7 @@ class FecControlTest(unittest.TestCase):
     def test_climb_erg_and_off_over_fec(self):
         async def go():
             with tempfile.TemporaryDirectory() as tmp:
-                live = tl.Live(tmp)
+                live = live_state.Live(tmp)
                 old, tc.SEND_GAP = tc.SEND_GAP, 0.01
                 try:
                     ctl = live.control = tc.TrainerControl(live)

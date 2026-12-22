@@ -1,5 +1,5 @@
 // The .FIT file of a ride, made in the browser for the website build. A port of build_fit() in
-// logger/thinkrider_logger.py (keep them in step): the same messages, so Strava and Garmin Connect
+// logger/fit_file.py (keep them in step): the same messages, so Strava and Garmin Connect
 // read both alike. test/unit/web-fit.test.ts reads it back with the dashboard's own .fit reader.
 import type { Sample } from '../types/feed';
 import { pyRound } from './packets';

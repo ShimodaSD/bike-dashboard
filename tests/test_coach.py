@@ -9,7 +9,7 @@ import pytest
 
 import coach as coach_mod
 import garmin_rides
-import thinkrider_logger as tl
+import live_state
 from env import load_env
 from helpers.http import request, serve
 
@@ -225,7 +225,7 @@ def test_expired_key_says_so(monkeypatch, tmp_path):
 # ---------------------------------------------------------------- POST /coach
 @pytest.fixture
 def live(tmp_path):
-    lv = tl.Live(str(tmp_path))
+    lv = live_state.Live(str(tmp_path))
     yield lv
     lv.close()
 

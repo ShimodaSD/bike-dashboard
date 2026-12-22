@@ -3,11 +3,14 @@ import asyncio
 import csv
 import gzip
 import json
+import time
 import zlib
 
 import pytest
 
-import thinkrider_logger as tl
+import live_state
+import web_access
+import web_server
 from helpers.fit import USER_PROFILE, messages
 from helpers.http import next_event, open_events, request, serve
 
@@ -37,7 +40,7 @@ class StubControl:
 
 @pytest.fixture
 def live(tmp_path):
-    lv = tl.Live(str(tmp_path))
+    lv = live_state.Live(str(tmp_path))
     lv.status["connected"] = True
     lv.control = StubControl()
     yield lv
@@ -203,8 +206,8 @@ class TestGzip:
     def test_page_and_json_are_gzipped_for_browsers_that_ask(self, live, tmp_path, monkeypatch):
         page = tmp_path / "dashboard.html"
         page.write_bytes(b"<!DOCTYPE html>" + b"<p>ride</p>" * 500)
-        monkeypatch.setattr(tl, "HTML_PATH", str(page))
-        monkeypatch.setattr(tl, "_page", {"key": None})          # its own cache, dropped after
+        monkeypatch.setattr(web_server, "HTML_PATH", str(page))
+        monkeypatch.setattr(web_server, "_page", {"key": None})          # its own cache, dropped after
 
         async def steps(port):
             code, h, body = await request(port, "GET", "/", {"Accept-Encoding": "gzip, deflate, br"})
@@ -300,7 +303,7 @@ TOKEN = "k" * 24
 def phone(live, monkeypatch):
     """--phone: the request comes from another device on the Wi-Fi."""
     live.token = TOKEN
-    monkeypatch.setattr(tl, "peer_is_loopback", lambda _w: False)
+    monkeypatch.setattr(web_server, "peer_is_loopback", lambda _w: False)
     return live
 
 
@@ -336,20 +339,20 @@ class TestPhoneKey:
 
     def test_key_is_kept_between_starts_and_private(self, tmp_path):
         path = tmp_path / "config" / "phone_token"
-        tok = tl.phone_token(str(path))
-        assert len(tok) >= 16 and tl.phone_token(str(path)) == tok
+        tok = web_access.phone_token(str(path))
+        assert len(tok) >= 16 and web_access.phone_token(str(path)) == tok
         assert path.stat().st_mode & 0o077 == 0
 
 
 class TestLimits:
     def test_too_many_headers(self, live):
         async def steps(port):
-            hdrs = {f"X-Junk-{i}": "1" for i in range(tl.MAX_HEADERS + 5)}
+            hdrs = {f"X-Junk-{i}": "1" for i in range(web_server.MAX_HEADERS + 5)}
             assert (await request(port, "GET", "/log", hdrs))[0] == 431
         run(live, steps)
 
     def test_too_many_event_streams(self, live, monkeypatch):
-        monkeypatch.setattr(tl, "MAX_CLIENTS", 2)
+        monkeypatch.setattr(web_server, "MAX_CLIENTS", 2)
         async def steps(port):
             open_ = [await open_events(port) for _ in range(2)]
             await asyncio.sleep(0.05)
@@ -373,7 +376,7 @@ class TestLimits:
             busy = await request(port, "POST", "/coach", body=body)
             assert (await first)[0] == 200
             assert busy[0] == 429 and b"already" in busy[2]
-            live.coach_calls = [tl.time.monotonic()] * tl.COACH_PER_HOUR
+            live.coach_calls = [time.monotonic()] * web_server.COACH_PER_HOUR
             code, _, b = await request(port, "POST", "/coach", body=body)
             assert code == 429 and b"last hour" in b
         run(live, steps)

@@ -2,12 +2,12 @@
 import asyncio
 import contextlib
 
-import thinkrider_logger as tl
+import web_server
 
 
 @contextlib.asynccontextmanager
 async def serve(live):
-    server = await asyncio.start_server(lambda r, w: tl.handle_http(r, w, live), "127.0.0.1", 0)
+    server = await asyncio.start_server(lambda r, w: web_server.handle_http(r, w, live), "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
     try:
         yield port

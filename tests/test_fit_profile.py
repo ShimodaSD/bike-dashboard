@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import fitdecode
 import pytest
 
-import thinkrider_logger as tl
+import fit_file
 
 T0 = datetime(2026, 3, 1, 9, 0, 0, tzinfo=timezone.utc)
 
@@ -40,7 +40,7 @@ def only(msgs, name):
 @pytest.fixture(scope="module")
 def two_laps_with_pause():
     # lap 1: 60 s at 200 W; a 30 s pause; lap 2: 60 s at 300 W
-    return decode(tl.build_fit(ride([200] * 60 + [300] * 60, pause_at=60, pause_s=30), [0, 60]))
+    return decode(fit_file.build_fit(ride([200] * 60 + [300] * 60, pause_at=60, pause_s=30), [0, 60]))
 
 
 def test_header_and_data_crc_are_valid(two_laps_with_pause):

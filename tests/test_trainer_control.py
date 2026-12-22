@@ -9,7 +9,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "logger"))
-import thinkrider_logger as tl  # noqa: E402
+import demo_ride  # noqa: E402
+import live_state  # noqa: E402
 import trainer_control as tc  # noqa: E402
 
 
@@ -65,7 +66,7 @@ class ControlTest(unittest.TestCase):
     def run_async(self, fn):
         async def go():
             with tempfile.TemporaryDirectory() as tmp:
-                live = tl.Live(tmp)
+                live = live_state.Live(tmp)
                 old = tc.SEND_GAP
                 tc.SEND_GAP = 0.01
                 try:
@@ -155,10 +156,10 @@ class ControlTest(unittest.TestCase):
         self.run_async(steps)
 
     def test_demo_speed_drops_on_a_climb(self):
-        flat, climb = tl.demo_speed(250, 0), tl.demo_speed(250, 8)
+        flat, climb = demo_ride.demo_speed(250, 0), demo_ride.demo_speed(250, 8)
         self.assertGreater(flat, 30)
         self.assertLess(climb, 15)
-        self.assertGreater(tl.demo_speed(0, -6), 20)              # coasting downhill
+        self.assertGreater(demo_ride.demo_speed(0, -6), 20)              # coasting downhill
 
 
 if __name__ == "__main__":
@@ -185,7 +186,7 @@ class ClimbFeelTest(unittest.TestCase):
     def test_change_applies_live_and_is_saved(self):
         async def go():
             with tempfile.TemporaryDirectory() as tmp:
-                live = tl.Live(tmp)
+                live = live_state.Live(tmp)
                 old, tc.SEND_GAP = tc.SEND_GAP, 0.01
                 path = os.path.join(tmp, "config", "trainer.json")
                 try:
@@ -217,7 +218,7 @@ class ClimbFeelTest(unittest.TestCase):
     def test_change_in_erg_waits_for_climb(self):
         async def go():
             with tempfile.TemporaryDirectory() as tmp:
-                live = tl.Live(tmp)
+                live = live_state.Live(tmp)
                 old, tc.SEND_GAP = tc.SEND_GAP, 0.01
                 try:
                     ctl = live.control = tc.TrainerControl(live)

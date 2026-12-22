@@ -1,5 +1,5 @@
 // The website build's .FIT (web/fit.ts) against the logger's own writer: same ride, same bytes.
-// test/fixtures/logger-fit.json was made with build_fit() in logger/thinkrider_logger.py (TZ=UTC).
+// test/fixtures/logger-fit.json was made with build_fit() in logger/fit_file.py (TZ=UTC).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildFit, fitName } from '../../src/web/fit';
 import { parseFit } from '../../src/import/ridefile';

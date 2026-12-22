@@ -1,5 +1,5 @@
 // Bluetooth packets for the website build, ported from the logger (keep them in step):
-//   logger/thinkrider_logger.py  decoders: FTMS Indoor Bike Data, Cycling Power, CSC, Heart Rate
+//   logger/decoders.py  decoders: FTMS Indoor Bike Data, Cycling Power, CSC, Heart Rate
 //   logger/trainer_control.py    FTMS control point commands and answers
 //   logger/fec.py                Tacx ANT+ FE-C pages over Bluetooth
 // Pure functions on bytes, tested in test/unit/web-packets.test.ts.

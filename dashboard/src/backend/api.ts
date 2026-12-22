@@ -1,5 +1,5 @@
 // The one way the dashboard talks to its backend, so the same pages run in both builds (backend/mode.ts):
-//   logger build   GET /events (Server-Sent Events) and POST /start, /lap ... to logger/thinkrider_logger.py
+//   logger build   GET /events (Server-Sent Events) and POST /start, /lap ... to logger/web_server.py
 //   website build  the same events and paths, answered in this tab by the browser engine (web/engine.ts)
 import { getEngine } from '../web/engine';
 import type { DeviceRole, FeedEvents } from '../types/feed';
