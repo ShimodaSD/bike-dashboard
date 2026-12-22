@@ -9,7 +9,7 @@ import pytest
 
 import coach as coach_mod
 import garmin_rides
-import live_state
+from helpers.engine import new_hub
 from env import load_env
 from helpers.http import request, serve
 
@@ -224,53 +224,53 @@ def test_expired_key_says_so(monkeypatch, tmp_path):
 
 # ---------------------------------------------------------------- POST /coach
 @pytest.fixture
-def live(tmp_path):
-    lv = live_state.Live(str(tmp_path))
-    yield lv
-    lv.close()
+def hub(tmp_path):
+    hub = new_hub(tmp_path)
+    yield hub
+    hub.files.close()
 
 
 def run(coro):
     return asyncio.run(coro)
 
 
-def test_post_coach_returns_the_review(live):
-    live.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False), client=fake_client()[0])
+def test_post_coach_returns_the_review(hub):
+    hub.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False), client=fake_client()[0])
 
     async def go():
-        async with serve(live) as port:
+        async with serve(hub) as port:
             return await request(port, "POST", "/coach", {"Content-Type": "application/json"}, json.dumps(RIDE).encode())
     code, hdrs, body = run(go())
     assert code == 200 and hdrs["content-type"] == "application/json"
     assert json.loads(body)["review"]["headline"] == "Solid endurance ride."
 
 
-def test_post_coach_error_is_json(live, monkeypatch):
+def test_post_coach_error_is_json(hub, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    live.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False))
+    hub.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False))
 
     async def go():
-        async with serve(live) as port:
+        async with serve(hub) as port:
             return await request(port, "POST", "/coach", body=json.dumps(RIDE).encode())
     code, _, body = run(go())
     assert code == 503 and "ANTHROPIC_API_KEY" in json.loads(body)["error"]
 
 
-def test_post_coach_needs_a_body(live):
-    live.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False), client=fake_client()[0])
+def test_post_coach_needs_a_body(hub):
+    hub.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False), client=fake_client()[0])
 
     async def go():
-        async with serve(live) as port:
+        async with serve(hub) as port:
             return await request(port, "POST", "/coach")
     assert run(go())[0] == 400
 
 
-def test_other_websites_cannot_ask_claude(live):
+def test_other_websites_cannot_ask_claude(hub):
     client, msgs = fake_client()
-    live.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False), client=client)
+    hub.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False), client=client)
 
     async def go():
-        async with serve(live) as port:
+        async with serve(hub) as port:
             return await request(port, "POST", "/coach", {"Origin": "https://evil.example"}, json.dumps(RIDE).encode())
     assert run(go())[0] == 403 and not msgs.calls
 
@@ -325,11 +325,11 @@ def test_fit_from_zip_without_a_fit():
         garmin_rides.fit_from_zip(b"garbage!!!!!!!")
 
 
-def test_garmin_endpoints(live, garmin):
-    live.coach = coach_mod.Coach(garmin=garmin, client=fake_client()[0])
+def test_garmin_endpoints(hub, garmin):
+    hub.coach = coach_mod.Coach(garmin=garmin, client=fake_client()[0])
 
     async def go():
-        async with serve(live) as port:
+        async with serve(hub) as port:
             return (await request(port, "GET", "/garmin/activity.fit?id=105"),
                     await request(port, "GET", "/garmin/activity.fit?id=abc"))
     (c2, h2, b2), (c3, _, _) = run(go())
@@ -337,12 +337,12 @@ def test_garmin_endpoints(live, garmin):
     assert c3 == 400
 
 
-def test_garmin_rides_without_a_key(live, monkeypatch):
+def test_garmin_rides_without_a_key(hub, monkeypatch):
     monkeypatch.delenv("GARMIN_API_KEY", raising=False)
-    live.coach = coach_mod.Coach(garmin=garmin_rides.GarminRides(), client=fake_client()[0])
+    hub.coach = coach_mod.Coach(garmin=garmin_rides.GarminRides(), client=fake_client()[0])
 
     async def go():
-        async with serve(live) as port:
+        async with serve(hub) as port:
             return await request(port, "GET", "/garmin/activity.fit?id=105")
     code, _, body = run(go())
     assert code == 503 and "GARMIN_API_KEY" in json.loads(body)["error"]
