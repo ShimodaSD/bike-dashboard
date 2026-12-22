@@ -1,6 +1,5 @@
 // The header: logo, trainer and heart-rate pills (they open Devices) and the ride buttons.
 import type { ReactNode } from 'react';
-import { WEB } from '../backend/mode';
 import type { Route } from '../hooks/route';
 import type { HrState, HrStatus, RideStatus, Status, TrainerState } from '../types/feed';
 import { Kbd, armedCls } from '../ui/controls';
@@ -14,7 +13,7 @@ const STATUS: Record<TrainerState, PillRow<Partial<Status>>> = {
   searching:    ['--warning', s => s.device ? `Looking for ${s.device}…` : 'Searching for trainer…', 'Searching…'],
   reconnecting: ['--warning', () => 'Trainer lost · reconnecting (timer paused)', 'Trainer lost'],
   starting:     ['--warning', () => 'Starting…', 'Starting…'],
-  off:          ['--text-muted', () => (WEB ? 'No trainer · connect one' : 'Trainer search off'), WEB ? 'No trainer' : 'Trainer off'],
+  off:          ['--text-muted', () => 'No trainer · connect one', 'No trainer'],
 };
 
 // Separate heart-rate device (Garmin watch broadcasting HR, chest strap ...)
@@ -22,7 +21,7 @@ const HR_STATUS: Record<HrState, PillRow<Partial<HrStatus>>> = {
   connected:    ['--good', h => `HR · ${h.device || 'connected'}`, 'HR'],
   searching:    ['--warning', h => h.device ? `HR · looking for ${h.device}` : 'HR · looking for watch or strap', 'HR…'],
   reconnecting: ['--warning', h => `HR · ${h.device || 'device'} lost, reconnecting`, 'HR lost'],
-  off:          ['--text-muted', () => (WEB ? 'HR · not connected' : 'HR · off'), 'HR off'],
+  off:          ['--text-muted', () => 'HR · not connected', 'HR off'],
 };
 const Pill = ({ col, long, short }: { col: string; long: string; short: string }) => (
   <span className="pill"><span className="dot" style={{ background: `var(${col})` }} />

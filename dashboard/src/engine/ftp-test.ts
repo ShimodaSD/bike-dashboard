@@ -1,5 +1,8 @@
-// Guided FTP test for the website build, a port of logger/ftp_test.py (keep them in step): the same
-// protocol, result and status.ftp shape. Results are kept in this browser (saved.ts).
+// Guided FTP test: the classic 20-minute test, about 55 min in all. 10 min warm-up, 5 min hard (clears the
+// fresh legs that would inflate the 20 min), 10 min easy, 20 min all-out, 10 min cool-down.
+// FTP = 95 % of the average power over the 20 minutes. Seconds at 0 W count, as on a road test.
+// The test is a ride: it follows the ride timer and pauses with it. Finishing before the 20 minutes end
+// saves nothing (Resume picks it up again). Results are kept by saved.ts.
 import type { FtpResult, FtpStatus, FtpStep, FtpTestRun, Sample } from '../types/feed';
 
 export const PROTOCOL: FtpStep[] = [
@@ -76,12 +79,13 @@ export class FtpTests {
   onRideResume() { if (this.test?.state === 'stopped') this.set({ ...this.test, state: 'running' }); }
 
   /** After each recorded second: when the 20 minutes are over, save the result. */
-  onSample(hist: Sample[]) {
+  onSample(hist: Sample[], ride = '') {
     if (this.test?.state !== 'running') return;
     const [start, end] = testWindow(), t0 = this.test.t0;
     if (hist.length - t0 < end) return;
     const res = resultFrom(hist.slice(t0 + start, t0 + end), this.test.ftp_before);
     if (res) {
+      res.ride = ride || null;
       if (this.results.some(r => r.id === res.id)) res.id += `-${this.results.length}`;
       this.results = [res, ...this.results].slice(0, MAX_RESULTS);
       this.save(this.results);

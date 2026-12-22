@@ -1,8 +1,6 @@
-// Bluetooth packets for the website build, ported from the logger (keep them in step):
-//   logger/decoders.py           decoders: FTMS Indoor Bike Data, Cycling Power, CSC, Heart Rate
-//   logger/trainer_control.py    FTMS control point commands and answers
-//   logger/fec.py                Tacx ANT+ FE-C pages over Bluetooth
-// Pure functions on bytes, tested in test/unit/web-packets.test.ts.
+// Bluetooth packets: decoders for riding data (FTMS Indoor Bike Data, Cycling Power, CSC, Heart Rate),
+// FTMS control point commands and answers, and Tacx's ANT+ FE-C pages over Bluetooth, for a Tacx
+// without an FTMS control point. The decoders keep only the fields the dashboard uses.
 
 export const uuid16 = (x: number) => `0000${x.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`;
 const tacx = (x: number) => `6e40${x.toString(16).padStart(4, '0')}-b5a3-f393-e0a9-e50e24dcca9e`;
@@ -101,7 +99,7 @@ export function decodeHr(data: ArrayBuffer | ArrayBufferView): Reading {
   return { heart_rate_bpm: f & 1 ? r.u16() : r.u8() };
 }
 
-// ------------------------------------------------------------------ FTMS control (trainer_control.py)
+// ------------------------------------------------------------------ FTMS control
 
 export const OP = { requestControl: 0x00, reset: 0x01, targetPower: 0x05, start: 0x07, simulation: 0x11, response: 0x80 };
 export const RESULTS: Record<number, string> = { 1: 'success', 2: 'not supported', 3: 'invalid value', 4: 'failed', 5: 'control not permitted' };
@@ -150,7 +148,7 @@ export function parsePowerRange(data: ArrayBuffer | ArrayBufferView): [number, n
   return v.byteLength >= 4 ? [v.getInt16(0, true), v.getInt16(2, true)] : null;
 }
 
-// ------------------------------------------------------------------ Tacx FE-C over Bluetooth (fec.py)
+// ------------------------------------------------------------------ Tacx FE-C over Bluetooth
 
 const PAGE = { general: 0x10, trainer: 0x19, targetPower: 0x31, wind: 0x32, track: 0x33 };
 

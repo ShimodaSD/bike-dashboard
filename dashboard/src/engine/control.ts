@@ -1,5 +1,5 @@
-// Trainer control for the website build: climb simulation (grade) and ERG (target power), a port of
-// logger/trainer_control.py (keep them in step). Same status.control shape, same safety rules:
+// Trainer control: climb simulation (grade) and ERG (target power). Off unless the rider turns it on.
+// Safety rules:
 //   * off on every page load (never remembered),
 //   * the grade goes back to 0 % (and ERG ends) on Finish and when the trainer disconnects,
 //   * if another app takes over (status 0xFF, or result 0x05) control turns itself off and says why.
@@ -121,6 +121,16 @@ export class TrainerControl {
     if (this.mode === 'sim' && this.grade === 0) return;
     this.set({ mode: 'sim', grade: 0 });
     this.changed();
+  }
+
+  /** The logger is stopping: off, flat road, control handed back. */
+  async close() {
+    const held = this.link && this.haveControl;
+    this.enabled = false;
+    this.stopWorker();
+    this.mode = 'sim'; this.grade = 0;
+    this.set({ state: 'off' });
+    if (held) await this.release();
   }
 
   // -- trainer connection ------------------------------------------------------

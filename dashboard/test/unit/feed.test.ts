@@ -20,7 +20,7 @@ describe('live feed', () => {
   it('opens /events and takes the ride from init', async () => {
     const useLiveFeed = await load();
     const { result } = renderHook(() => useLiveFeed(0));
-    expect(current().url).toBe('/events');
+    expect(current().url).toMatch(/^\/events\?id=[0-9a-f]{32}&engine=1&bt=0$/);
     current().emit('init', { history: ride([200, 210]), laps: [0], status: { connected: true } });
     expect(result.current.hist).toHaveLength(2);
     expect(result.current.status).toEqual({ connected: true });
@@ -73,7 +73,7 @@ describe('live feed', () => {
     const useLiveFeed = await load();
     const { rerender, unmount } = renderHook(({ rate }) => useLiveFeed(rate), { initialProps: { rate: 0 } });
     rerender({ rate: 2 });
-    expect(current().url).toBe('/events?live=2');
+    expect(current().url).toMatch(/^\/events\?.*&live=2$/);
     expect(FakeEventSource.all[0].closed).toBe(true);
     unmount();
     expect(FakeEventSource.all.every(e => e.closed)).toBe(true);

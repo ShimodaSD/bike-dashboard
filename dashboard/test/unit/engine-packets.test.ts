@@ -1,7 +1,7 @@
-// Bluetooth packets of the website build (web/packets.ts), checked against the logger's byte layouts.
+// Bluetooth packets (engine/packets.ts); engine-golden.test.ts has many more.
 import { describe, expect, it } from 'vitest';
 import { CadenceCalc, cmdSimulation, cmdTargetPower, decodeCsc, decodeCyclingPower, decodeFec, decodeHr, decodeIndoorBikeData,
-  fecFrame, fecTargetPower, fecTrack, fecUnframe, fecWind, parseFeatures, parseResponse } from '../../src/web/packets';
+  fecFrame, fecTargetPower, fecTrack, fecUnframe, fecWind, parseFeatures, parseResponse } from '../../src/engine/packets';
 
 const u8 = (...b: number[]) => new Uint8Array(b);
 const hex = (b: Uint8Array) => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
@@ -39,9 +39,8 @@ describe('trainer data', () => {
   });
 });
 
-// Expected bytes printed by logger/trainer_control.py and logger/fec.py for the same values.
 describe('FTMS control', () => {
-  it('builds the same commands as trainer_control.py', () => {
+  it('builds FTMS commands', () => {
     expect(hex(cmdSimulation(5))).toBe('110000f4012833');
     expect(hex(cmdSimulation(-2.25, 0.006, 0.4))).toBe('1100001fff3c28');
     expect(hex(cmdTargetPower(212.5))).toBe('05d400');               // Python rounds halves to even
@@ -56,7 +55,7 @@ describe('FTMS control', () => {
 });
 
 describe('Tacx FE-C', () => {
-  it('builds the same pages as fec.py', () => {
+  it('builds FE-C pages', () => {
     expect(hex(fecTrack(4.5, 0.004))).toBe('a4094e0533ffffffffe24f5028');
     expect(hex(fecWind(0.51))).toBe('a4094e0532ffffffff337f64fc');
     expect(hex(fecTargetPower(250.4))).toBe('a4094e0531ffffffffffea03c1');

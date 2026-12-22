@@ -1,6 +1,5 @@
-// The .FIT file of a ride, made in the browser for the website build. A port of build_fit() in
-// logger/fit_file.py (keep them in step): the same messages, so Strava and Garmin Connect
-// read both alike. test/unit/web-fit.test.ts reads it back with the dashboard's own .fit reader.
+// The .FIT activity file of a ride (upload to Strava / Garmin Connect / TrainingPeaks): file_id, events,
+// 1 Hz records, laps, session and activity messages. Sport = cycling / indoor cycling.
 import type { Sample } from '../types/feed';
 import { pyRound } from './packets';
 
@@ -49,7 +48,7 @@ class FitWriter {
       let x: number;
       if (v == null) x = invalid;
       else {
-        x = pyRound(v);                                      // Python's round(), as the logger
+        x = pyRound(v);                                      // halves to the even number
         x = t !== U32Z ? Math.max(0, Math.min(x, invalid - 1)) : Math.max(1, x);
       }
       this.put(x, size);
@@ -144,8 +143,23 @@ export function buildFit(history: Sample[], laps: number[], weightKg: number | n
   return f.bytes();
 }
 
-/** File name like the logger's: ride_YYYYMMDD_HHMMSS.fit, in local time. */
+/** File name: ride_YYYYMMDD_HHMMSS.fit, in local time. */
 export function fitName(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `ride_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.fit`;
+}
+
+/** The .FIT of a ride from its session_1hz.csv, laps and weight included: for a ride whose tab closed
+ * before Finish, or a file that got lost. */
+export function fitFromCsv(text: string): { name: string; bytes: Uint8Array } {
+  const [head, ...lines] = text.trim().split(/\r?\n/).map(l => l.split(','));
+  const at = (row: string[], col: string) => { const v = row[head.indexOf(col)]; return v ? +v : null; };
+  const history = lines.map((row, t) => ({
+    t, timestamp_utc: row[head.indexOf('timestamp_utc')], lap: at(row, 'lap') ?? 1, power_w: at(row, 'power_w'),
+    cadence_rpm: at(row, 'cadence_rpm'), speed_kmh: at(row, 'speed_kmh'), heart_rate_bpm: at(row, 'heart_rate_bpm'),
+    distance_m: at(row, 'distance_m') ?? 0, energy_kj: at(row, 'energy_kj') ?? 0, grade_pct: at(row, 'grade_pct'),
+  })) as Sample[];
+  const laps = history.flatMap((s, i) => (i === 0 || s.lap !== history[i - 1].lap ? [i] : []));
+  const kg = lines.reduce<number | null>((last, row) => at(row, 'weight_kg') ?? last, null);
+  return { bytes: buildFit(history, laps, kg), name: fitName(new Date(history[0].timestamp_utc)) };
 }

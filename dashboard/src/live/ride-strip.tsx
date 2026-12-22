@@ -41,13 +41,20 @@ interface RideStripProps {
   onFtpTest?: () => void;                           // Start FTP test (ready state)
   ftpTest?: boolean;                                // this ride is an FTP test
   noTrainer?: boolean;                              // no trainer: the ride can't start until one connects
+  connect?: (() => void) | null;                    // opens the Bluetooth list, where this tab can
 }
 // Shown in place of the preview line, and under a finished ride, while Start is Connect trainer.
 const NO_TRAINER = 'No trainer connected. Connect one to start the ride.';
-export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownload, onFtpTest, ftpTest, noTrainer }: RideStripProps) {
+export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownload, onFtpTest, ftpTest, noTrainer, connect }: RideStripProps) {
   const dir = ride.dir ? `${ride.dir}/` : 'the ride folder';
   let cls = 'ready', body: ReactNode;
-  if (ride.state === 'recording') {
+  if (ride.state === 'recording' && noTrainer && !ride.paused) {
+    // the tab was reloaded, or the trainer dropped: the ride is safe and goes on once it is back
+    cls = 'rec paused';
+    body = <><span className="badge paused">Waiting</span>
+      <span>No trainer: the ride timer waits and goes on by itself once the trainer is connected.{connect ? '' : ' Connect it in the tab that runs the ride.'}</span>
+      {connect && <span className="strip-acts"><button className="primary" onClick={connect}>Connect trainer</button></span>}</>;
+  } else if (ride.state === 'recording') {
     cls = ride.paused ? 'rec paused' : 'rec';
     body = ride.paused ? <><span className="badge paused">Paused</span>
       <span>{ftpTest ? 'FTP test' : 'Ride'} {ride.n || 1} paused · the timer{ftpTest ? ', the test' : ''} and the workout wait. Nothing is recorded until you press <b>Resume</b>.</span></>
@@ -58,8 +65,8 @@ export function RideStrip({ ride, seconds, startArmed, lapFlash, sent, onDownloa
     cls = 'done';
     const used: string[] = sent.fit === ride.fit ? sent.to : [];
     body = <>
-      <span className="badge done">Saved</span>
-      <span className="what">{WEB ? 'Ride finished' : 'Saved on this computer'} · {fmtT(seconds)}<small>{WEB ? `${ride.fit} is ready to download` : `${ride.fit} in ${dir}`}</small></span>
+      <span className="badge done">{ride.saved === false ? 'Finished' : 'Saved'}</span>
+      <span className="what">{WEB ? 'Ride finished' : ride.saved === false ? 'Saving…' : 'Saved on this computer'} · {fmtT(seconds)}<small>{WEB ? `${ride.fit} is ready to download` : `${ride.fit} in ${dir}`}</small></span>
       <button className="quiet resume" onClick={() => post('/resume')}>Resume ride</button>
       <ClearRide />
       <span className="actions">

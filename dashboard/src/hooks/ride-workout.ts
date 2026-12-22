@@ -10,7 +10,7 @@ type Kept = { ride: string; wo: Workout | null } | null;
 const KEY = 'rideWorkout';
 const idOf = (ride: Partial<RideStatus>) => `${ride.dir ?? ''}:${ride.n ?? 0}`;
 
-/** The loaded workout: the logger's, or this browser's copy with an older logger that doesn't keep one. */
+/** The loaded workout: the logger's, or this browser's copy on the website. */
 export const loadedWorkout = (status: Partial<Status>, local: Workout | null) => (status.workout !== undefined ? status.workout : local);
 
 /** Called with each status from the feed, and when a workout is loaded or removed here. */

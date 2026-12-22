@@ -1,5 +1,4 @@
-// Live feed from the logger (Server-Sent Events), or from this tab's browser engine in the website build
-// (backend/api.ts), as an external store read with useSyncExternalStore.
+// The live feed (backend/api.ts: from the engine in this tab, or through the logger), as an external store read with useSyncExternalStore.
 // The feed opens with the first subscriber and closes with the last; changing the rate
 // reopens it. The ride history can be hours long, so it is one array that grows in place and
 // `version` bumps on each change (components that need it memoize on `version`).

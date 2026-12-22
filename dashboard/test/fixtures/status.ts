@@ -1,4 +1,4 @@
-// Logger status payloads (Live.status) for the component tests.
+// Status payloads of the live feed for the component tests.
 import type { ControlStatus, Status } from '../../src/types/feed';
 
 export function status(over: Partial<Status> = {}): Status {
@@ -8,7 +8,6 @@ export function status(over: Partial<Status> = {}): Status {
     ride: { state: 'ready', n: 0, fit: null, dir: 'x2max_20260301_090000' },
     devices: { trainer: { mode: 'device', address: 'T1', name: 'THINK X2MAX' },
                hr: { mode: 'device', address: 'W1', name: 'Forerunner 165' } },
-    scan: { state: null, found: [] },
     control: control(),
     ...over,
   };

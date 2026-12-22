@@ -1,20 +1,17 @@
-// X2Max live dashboard (React). Talks to the logger (logger/web_server.py):
-//   GET  /events  Server-Sent Events: init, sample, preview, status, laps,
-//                 live (instant numbers on every trainer packet; ?live=2 caps it at 2/s)
-//   POST /lap     start a new lap
-//   POST /start?ftp=&kg=, /finish   begin / end a recorded ride (FTP and weight are saved with the ride)
-//   POST /ride/weight?kg=   weight changed in Settings while recording
-//   POST /pause?on=1|0     pause / resume the ride in progress (timer and workout stop)
-//   POST /devices/scan, /devices/use|search|off?role=trainer|hr   device panel
-//   POST /control?on=1|0, /control/grade?pct=, /control/power?w=   trainer control (control/climb.tsx)
-//   POST /ftp-test/start|cancel|delete   guided FTP test and its saved results (ftp/ftp.tsx)
-//   POST /clear   empty the dashboard (files on disk stay)
-//   POST /quit    stop the logger
-//   GET  /ride.fit  the finished ride (or the ride so far)
+// Bike live dashboard (React). The ride itself runs in the browser engine (engine/engine.ts), in this tab or,
+// with the logger, in the one tab that holds the trainer. The pages follow its feed and send it commands
+// through backend/api.ts:
+//   /start?ftp=&kg=, /finish, /resume, /clear   a recorded ride (FTP and weight are saved with it)
+//   /lap, /pause?on=1|0, /ride/weight?kg=       during the ride
+//   /devices/off?role=trainer|hr                Devices page (connecting opens the browser's own list)
+//   /control?on=1|0, /control/grade?pct=, /control/power?w=, /control/sim   trainer control (control/climb.tsx)
+//   /ftp-test/start|cancel|delete               guided FTP test and its saved results (ftp/ftp.tsx)
+//   /workout                                    load (JSON body) or remove the workout
+//   /quit                                       stop the logger
 //
 // Pop out (mini/mini.tsx): ride time, speed, heart rate and cadence in a small always-on-top window.
 //
-// State comes from two external stores read with useSyncExternalStore: the logger's live feed
+// State comes from two external stores read with useSyncExternalStore: the live feed
 // (hooks/feed.ts) and settings in localStorage (hooks/stored.ts). Everything else is derived while
 // rendering. Effects are kept for real outside systems only: feeding the uPlot charts, document key
 // handling, the ride state on <html>, and the trainer / audio.
@@ -23,11 +20,12 @@
 // URL hash. The feed and the ride buttons live above the pages, so a ride keeps recording and stays
 // in reach on every page.
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { bluetoothMissing, pickDevice, post, send } from './backend/api';
+import { canConnect, pickDevice, post, send, useHost } from './backend/api';
 import { WEB } from './backend/mode';
 import { Charts } from './charts/charts';
 import { ClimbBand, controlKey, useWorkoutControl } from './control/climb';
 import { Devices } from './devices/devices';
+import { EngineNotice } from './devices/notice';
 import { FtpTestBand, protocolWorkout, startFtpTest, testProgress } from './ftp/ftp';
 import { Header, type Actions } from './header/header';
 import { StartCountdown } from './header/start-countdown';
@@ -61,7 +59,6 @@ import { PRI } from './voice/cues';
 import { say } from './voice/speak';
 import { useVoiceCues } from './voice/voice';
 import { useVoiceSettings } from './voice/voice-settings';
-import { WebDevices, WebNotice } from './web/devices';
 import { WorkoutBand, tileTargets, workoutAt } from './workout/workout';
 
 type Mode = RideState;                   // what the page shows: ready (preview), recording, finished
@@ -71,6 +68,7 @@ const LAP_FLASH_S = 3;                               // "Lap N started" for the 
 
 export function App() {
   const route = useRoute();
+  const host = useHost();                            // the ride runs in this tab, or in another one
   useKeepScreenOn();                                 // the Mac's screen stays on while this page is open
   const [smooth, setSmooth] = useStored('powerSmooth', 0);
   const [liveRate, setLiveRate] = useStored<LiveRate>('liveRate', 'auto');
@@ -89,8 +87,8 @@ export function App() {
   const rideKg = mode !== 'ready' && ride.kg != null ? ride.kg : kg;   // a finished ride keeps its own
   const [win, setWin] = useStored('win', 1200);
   const [more, setMore] = useStored('moreStats', false);
-  // The workout is kept by the logger (logger/workout_store.py), so a phone follows the same steps
-  // as the laptop. This browser's copy is only used with an older logger that doesn't keep one.
+  // The logger keeps the workout, so a phone follows the same steps as the laptop. On the website it
+  // is kept in this browser.
   const [localWo, setLocalWo] = useStored<Workout | null>('workout', null);
   const wo = loadedWorkout(status, localWo);
   const setWo = (w: Workout | null) => {
@@ -154,13 +152,13 @@ export function App() {
   }, [mode]);
 
   // No trainer yet (search off, searching or lost): Start becomes Connect trainer, and turns back into
-  // Start once one connects. The website opens the browser's Bluetooth list right from the press (it
-  // only shows it for a press), staying on Live; without Bluetooth, and on the logger, it opens Devices.
+  // Start once one connects. It opens the browser's Bluetooth list right from the press (it only shows it
+  // for a press), staying on Live; in a tab that can't connect devices, it opens Devices.
   // An unknown state (the logger starting up) keeps Start.
   const noTrainer = !!status.state && status.state !== 'connected' && status.state !== 'demo' && status.state !== 'starting';
   const openDevices = () => { setAutoDevices(false); window.location.hash = 'devices'; };
   const connect = !noTrainer ? null
-    : WEB && !bluetoothMissing() ? () => { void pickDevice('trainer'); }
+    : canConnect() ? () => { void pickDevice('trainer'); }
     : openDevices;
   const act: Actions = {
     finishArmed, startArmed, paused, connect, counting: countdown.left,
@@ -242,9 +240,10 @@ export function App() {
               tools={!TOUCH && <MiniButton />} />
       {countdown.left != null && <StartCountdown left={countdown.left} what={countdownWhat} onCancel={countdown.cancel} onGone={countdown.clear} />}
       <Nav page={page} recording={mode === 'recording'} paused={paused} seconds={hist.length} onNavigate={onNavigate} />
-      {WEB && <WebNotice />}
+      <EngineNotice />
       {!online && <div className="offline" role="alert">The dashboard lost contact with the logger.
-        If it was stopped, start it again with <b>Start X2Max</b>. Retrying…</div>}
+        If it was stopped, start it again with <b>Start X2Max</b>. Retrying…
+        {host?.here && mode === 'recording' && <> <b>Keep this tab open:</b> it is still recording, and the whole ride is saved when the logger is back.</>}</div>}
       {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }} builder={{ ftp, setWo }}
                                  ftpTest={{ ftpStatus, ftp, setFtp, recording: mode === 'recording', startArmed: testArmed, onStart: startTest }} />
       : page === 'stats' ? <StatsPage ftp={ftp} kg={rideKg} loaded={wo} log={!WEB}
@@ -254,14 +253,14 @@ export function App() {
                                      log={{ setFtp, results: status.ftp?.results ?? NO_FTP_RESULTS, hr: hrSet }} />
       : page === 'devices' ? <section className="page" aria-labelledby="devices-h">
           <PageHead id="devices-h" title="Devices">The trainer and a heart-rate source. Close Zwift and the trainer’s app (ThinkRider, Tacx Training) first: each device takes one connection at a time.</PageHead>
-          {WEB ? <WebDevices status={status} recording={mode === 'recording'} /> : <Devices status={status} recording={mode === 'recording'} />}
+          <Devices status={status} recording={mode === 'recording'} />
         </section>
       : page === 'settings' ? <Settings ftp={ftp} setFtp={setFtp} kg={kg} setKg={setKg} sex={sex} setSex={setSex} hr={hrSet} setHr={setHrSet} smooth={smooth} setSmooth={setSmooth}
                                         liveRate={liveRate} setLiveRate={setLiveRate} onCsv={() => exportCsv(hist)} canCsv={hist.length > 0}
                                         recording={mode === 'recording'} voice={voice} setVoice={setVoice}
                                         countdown={countdownS} setCountdown={setCountdownS} />
       : <div className="live">
-      <RideStrip ride={ride} seconds={hist.length} startArmed={startArmed} lapFlash={lapFlash} noTrainer={noTrainer}
+      <RideStrip ride={ride} seconds={hist.length} startArmed={startArmed} lapFlash={lapFlash} noTrainer={mode === 'recording' ? status.state === 'off' : noTrainer} connect={canConnect() ? connect : null}
                  sent={sent || NOT_SENT} onDownload={markSent} ftpTest={testing}
                  onFtpTest={ftpStatus && online ? startTest : undefined} />
       {ftpStatus && ftpRun && mode !== 'ready' && <FtpTestBand ftpStatus={ftpStatus} hist={hist} mode={mode} ftp={ftp} setFtp={setFtp} />}

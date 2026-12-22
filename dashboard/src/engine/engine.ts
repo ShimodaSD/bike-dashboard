@@ -1,21 +1,48 @@
-// The website build's stand-in for the logger: the same live feed (init, sample, live, preview, laps,
-// status) and the same commands (/start, /lap, /control/grade ...), answered in this tab. A port of
-// Live in logger/live_state.py and handle_http() in logger/web_server.py (keep them in step), with Bluetooth from
-// web/bluetooth.ts, trainer control from web/control.ts, the FTP test from web/ftp-test.ts and the
-// .FIT from web/fit.ts. The ride in progress is kept in this browser every few seconds, so a closed
-// or reloaded tab comes back with it (finished, ready to resume or download).
-import type { DeviceChoice, DeviceRole, FeedEvents, HrState, LiveValues, Sample, Status, TrainerState } from '../types/feed';
+// The one engine behind the dashboard, for the Mac and the website alike. It runs in a Chrome or Edge tab:
+// Bluetooth (bluetooth.ts), one sample a second, laps, pause, trainer control (control.ts), the FTP test
+// (ftp-test.ts) and the .FIT (fit.ts). Pages follow it as a live feed (init, sample, live, preview,
+// laps, status) and drive it with commands (/start, /lap, /control/grade ...).
+//
+// Where the ride is kept depends on the build:
+//   website   in this browser, every few seconds: a closed or reloaded tab comes back with the ride
+//             finished, ready to resume or download
+//   logger    `link` sends every second to the logger, which writes it to rides/. A reloaded tab gets the
+//             ride back (`seed`) still recording: it waits for the trainer and carries on.
+import type { CoachStatus } from '../types/coach';
+import type { DeviceChoice, DeviceRole, FeedEvents, FtpResult, FtpTestRun, HrState, LiveValues, RideStatus, Sample, SimSettings, Status, TrainerState } from '../types/feed';
+import type { Workout } from '../types/workout';
 import type { FeedHandlers } from '../backend/api';
 import { Devices, type DeviceHost } from './bluetooth';
 import { TrainerControl } from './control';
 import { FtpTests } from './ftp-test';
 import { buildFit, fitName } from './fit';
-import { load, save } from './saved';
+import { browserStore, type Store } from './saved';
 import type { Reading } from './packets';
 
 type Event = keyof FeedEvents;
 interface Client { h: FeedHandlers; gap: number; last: number }
 type Kind = 'power_w' | 'cadence_rpm' | 'speed_kmh' | 'heart_rate_bpm' | 'hr_device';
+
+/** The logger's side of the engine tab (backend/helper.ts). */
+export interface EngineLink {
+  dir: string;                                    // this run's ride folder
+  watched: boolean;                               // another screen shows the ride: it wants the live numbers too
+  send(event: string, data: unknown): void;
+  packet(service: string, characteristic: string, hex: string): void;
+  saveFit(name: string, bytes: Uint8Array): Promise<boolean>;
+}
+
+/** What the logger gives the tab that runs the ride: saved settings and the ride so far. */
+export interface Seed {
+  demo: boolean;
+  dir: string;
+  settings: { sim?: Partial<SimSettings>; ftpTests?: FtpResult[]; workout?: Workout | null; devices?: Partial<Record<DeviceRole, DeviceChoice>> };
+  ride: RideStatus;
+  history: Sample[];
+  laps: number[];
+  test?: FtpTestRun | null;
+  coach?: CoachStatus;
+}
 
 const SAVE_EVERY = 5;                             // s: the ride in progress is kept in this browser this often
 const RIDE_KEY = 'ride';
@@ -25,6 +52,17 @@ const kgOf = (q: URLSearchParams) => {
   const v = Math.round(parseFloat(q.get('kg') || '') * 10) / 10;
   return Number.isFinite(v) && v >= 30 && v <= 200 ? v : null;
 };
+const ftpOf = (q: URLSearchParams) => {
+  const v = Math.round(parseFloat(q.get('ftp') || ''));
+  return Number.isFinite(v) && v >= 50 && v <= 600 ? v : null;
+};
+const onOff = (q: URLSearchParams) => {
+  const v = q.get('on');
+  if (v !== '0' && v !== '1') throw new RangeError('on is 0 or 1');
+  return v === '1';
+};
+const SIM_KEYS = ['difficulty', 'crr', 'cw'];
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const finite = (s: string | null) => {
   const v = s == null || s === '' ? NaN : Number(s);
   if (!Number.isFinite(v)) throw new RangeError('not a number');
@@ -33,7 +71,6 @@ const finite = (s: string | null) => {
 const isoSeconds = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, '+00:00');
 
 export class Engine implements DeviceHost {
-  readonly demo: boolean;
   history: Sample[] = [];
   laps = [0];
   status: Status;
@@ -44,38 +81,42 @@ export class Engine implements DeviceHost {
   private clients = new Set<Client>();
   private distance = 0;
   private energy = 0;
-  private rideStart: Date | null = null;
-  private fit: { name: string; url: string } | null = null;
+  private fit: { name: string; url: string; bytes: Uint8Array } | null = null;
   private livePending = false;
   private next = 0;                                       // ms: when the next second is due
-  private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(demo: boolean) {
-    this.demo = demo;
+  constructor(readonly demo: boolean, private store: Store = browserStore(demo), private link: EngineLink | null = null, seed?: Seed) {
     this.status = {
       state: 'off', connected: false, device: null,
       hr: { state: 'off', device: null },
-      ride: { state: 'ready', n: 0, fit: null, paused: false, kg: null, dir: '' },
+      ride: seed?.ride ?? { state: 'ready', n: 0, fit: null, paused: false, kg: null, dir: '' },
     };
+    if (seed) this.status = { ...this.status, workout: seed.settings.workout ?? null, coach: seed.coach };
     const publish = () => this.publishStatus();
     this.control = new TrainerControl(() => { this.status.control = this.control.snapshot(); publish(); },
-                                      demo ? null : load('sim'), s => !demo && save('sim', s));
+                                      store.load('sim'), s => store.save('sim', s));
     this.status.control = this.control.snapshot();
-    const results = demo ? [] : load('ftpTests');
-    this.ftp = new FtpTests(Array.isArray(results) ? results : [], r => !demo && save('ftpTests', r),
+    const results = store.load('ftpTests');
+    this.ftp = new FtpTests(Array.isArray(results) ? results : [], r => store.save('ftpTests', r),
                             () => { this.status.ftp = this.ftp.snapshot(); publish(); });
+    this.ftp.test = seed?.test ?? null;
     this.status.ftp = this.ftp.snapshot();
-    this.devices = new Devices(this, demo ? null : load('devices'), demo);
+    this.devices = new Devices(this, store.load('devices'), demo);
     this.status.devices = this.devices.choice;
-    if (!demo) this.restoreRide();
+    if (seed) this.restoreSeed(seed); else this.restoreRide();
   }
 
   /** Start Bluetooth (or the demo) and the 1 Hz timeline. */
   start() {
     void this.devices.restore();
     this.next = Date.now() + 1000;
-    this.timer = setInterval(() => this.pump(), 250);
+    setInterval(() => this.pump(), 250);
+    // closing this tab stops the recording: the browser asks first
+    window.addEventListener('beforeunload', e => { if (this.recording && !this.demo) e.preventDefault(); });
   }
+
+  /** A trainer is connected or a ride is recording: this tab can't be swapped for another one. */
+  get busy() { return this.status.connected || this.recording; }
 
   // -- the feed ------------------------------------------------------------------
   subscribe(rate: number, h: FeedHandlers): () => void {
@@ -85,10 +126,11 @@ export class Engine implements DeviceHost {
     return () => { this.clients.delete(c); };
   }
 
-  // Each tab gets its own copy, as the logger's JSON would, so React sees new objects.
+  // Each page gets its own copy, as JSON from the logger would, so React sees new objects.
   private copy<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
 
   private broadcast<K extends Event>(event: K, data: FeedEvents[K]) {
+    this.link?.send(event, data);
     if (!this.clients.size) return;
     const json = JSON.stringify(data), now = Date.now();
     for (const c of this.clients) {
@@ -115,7 +157,13 @@ export class Engine implements DeviceHost {
     this.status = { ...this.status, hr: { state, device } };
     this.publishStatus();
   }
-  saveChoice(choice: Record<DeviceRole, DeviceChoice>) { save('devices', choice); }
+  saveChoice(choice: Record<DeviceRole, DeviceChoice>) { this.store.save('devices', choice); }
+  packet(service: string, characteristic: string, d: DataView) {
+    if (!this.link) return;
+    let hex = '';
+    for (let i = 0; i < d.byteLength; i++) hex += d.getUint8(i).toString(16).padStart(2, '0');
+    this.link.packet(service, characteristic, hex);
+  }
 
   update(r: Reading) {
     const now = Date.now();
@@ -146,7 +194,7 @@ export class Engine implements DeviceHost {
 
   // Packets that arrive together (power and cadence often come a few ms apart) share one push.
   private pushLive() {
-    if (this.livePending || !this.clients.size) return;
+    if (this.livePending || !(this.clients.size || this.link?.watched)) return;
     this.livePending = true;
     setTimeout(() => { this.livePending = false; this.broadcast('live', this.now()); }, 5);
   }
@@ -162,7 +210,7 @@ export class Engine implements DeviceHost {
 
   private tick() {
     if (!this.status.connected) return;                    // paused while disconnected
-    if (this.clients.size) this.broadcast('live', this.now());
+    if (this.clients.size || this.link?.watched) this.broadcast('live', this.now());
     const v = this.now();
     const rec = this.status.ride;
     if (rec.state !== 'recording' || rec.paused) { this.broadcast('preview', v); return; }
@@ -175,7 +223,7 @@ export class Engine implements DeviceHost {
     };
     this.history.push(s);
     this.broadcast('sample', s);
-    this.ftp.onSample(this.history);
+    this.ftp.onSample(this.history, this.status.ride.dir);
     if (this.history.length % SAVE_EVERY === 0) this.keep();
   }
 
@@ -183,14 +231,15 @@ export class Engine implements DeviceHost {
   private setRide(patch: Partial<Status['ride']>) { this.status = { ...this.status, ride: { ...this.status.ride, ...patch } }; }
   private get recording() { return this.status.ride.state === 'recording'; }
 
-  startRide(kg: number | null) {
+  /** kg, ftp: the rider's weight and FTP, saved with the ride. test: this ride is an FTP test. */
+  startRide(kg: number | null, ftp: number | null, test = false) {
     if (this.recording) return false;
     this.history = []; this.laps = [0];
     this.distance = this.energy = 0;
-    this.rideStart = new Date();
     this.dropFit();
-    this.setRide({ state: 'recording', n: this.status.ride.n + 1, fit: null, paused: false, kg });
-    this.ftp.onRideStart();
+    this.setRide({ state: 'recording', n: this.status.ride.n + 1, fit: null, paused: false, kg, ftp, saved: undefined,
+                   dir: this.link?.dir ?? '', start: new Date().toISOString() });
+    if (test) this.ftp.begin(ftp); else this.ftp.onRideStart();
     this.broadcast('init', { history: [], laps: this.laps, status: this.status });
     this.keep();
     return true;
@@ -200,17 +249,18 @@ export class Engine implements DeviceHost {
     this.control.toFlat();
     if (!this.recording) return false;
     this.makeFit();
-    this.setRide({ state: 'finished', paused: false, fit: this.fit?.name ?? null });
+    this.setRide({ state: 'finished', paused: false, fit: this.fit?.name ?? null, saved: this.link && this.fit ? false : undefined });
     this.ftp.onRideFinish();
     this.publishStatus();
     this.keep();
+    void this.saveFit();
     return true;
   }
 
   resumeRide() {
     if (this.recording || !this.history.length) return false;
     this.dropFit();
-    this.setRide({ state: 'recording', fit: null, paused: false });
+    this.setRide({ state: 'recording', fit: null, paused: false, saved: undefined });
     this.ftp.onRideResume();
     this.publishStatus();
     return true;
@@ -227,12 +277,11 @@ export class Engine implements DeviceHost {
   clear() {
     this.history = []; this.laps = [0];
     this.distance = this.energy = 0;
-    this.rideStart = null;
     this.dropFit();
-    this.setRide({ state: 'ready', fit: null, paused: false, kg: null });
+    this.setRide({ state: 'ready', fit: null, paused: false, kg: null, saved: undefined, start: null });
     this.ftp.onRideStart();
     this.broadcast('init', { history: [], laps: this.laps, status: this.status });
-    if (!this.demo) save(RIDE_KEY, null);
+    this.store.save(RIDE_KEY, null);
   }
 
   addLap() {
@@ -246,9 +295,22 @@ export class Engine implements DeviceHost {
   private makeFit() {
     this.dropFit();
     if (!this.history.length) return;
-    const bytes = buildFit(this.history, this.laps, this.status.ride.kg ?? null);
+    const { kg, start } = this.status.ride;
+    const bytes = buildFit(this.history, this.laps, kg ?? null);
     const blob = new Blob([bytes as BlobPart], { type: 'application/vnd.ant.fit' });
-    this.fit = { name: fitName(this.rideStart || new Date(this.history[0].timestamp_utc)), url: URL.createObjectURL(blob) };
+    this.fit = { name: fitName(new Date(start || this.history[0].timestamp_utc)), url: URL.createObjectURL(blob), bytes };
+  }
+  /** Send the finished ride's file to the logger, again and again until it is on disk. */
+  private async saveFit() {
+    const fit = this.fit;
+    if (!fit || !this.link) return;
+    while (this.fit === fit) {
+      if (await this.link.saveFit(fit.name, fit.bytes)) {
+        if (this.fit === fit) { this.setRide({ saved: true }); this.publishStatus(); }
+        return;
+      }
+      await sleep(3000);
+    }
   }
   private dropFit() {
     if (this.fit) URL.revokeObjectURL(this.fit.url);
@@ -258,55 +320,82 @@ export class Engine implements DeviceHost {
 
   // -- the ride kept in this browser --------------------------------------------------------
   private keep() {
-    if (this.demo) return;
-    save(RIDE_KEY, { cols: COLS, rows: this.history.map(s => COLS.map(c => s[c])), laps: this.laps,
-                     ride: this.status.ride, start: this.rideStart?.toISOString() ?? null,
-                     distance: this.distance, energy: this.energy });
+    if (this.link) return;                                  // the logger has every second already
+    this.store.save(RIDE_KEY, { cols: COLS, rows: this.history.map(s => COLS.map(c => s[c])), laps: this.laps,
+                                ride: this.status.ride, distance: this.distance, energy: this.energy });
   }
 
   private restoreRide() {
-    const r = load(RIDE_KEY) as { cols?: string[]; rows?: unknown[][]; laps?: number[]; ride?: Status['ride']; start?: string | null;
-                                  distance?: number; energy?: number } | undefined;
+    const r = this.store.load(RIDE_KEY) as { cols?: string[]; rows?: unknown[][]; laps?: number[]; ride?: RideStatus; start?: string | null;
+                                             distance?: number; energy?: number } | undefined;
     if (!r || !Array.isArray(r.rows) || !r.rows.length || !Array.isArray(r.cols) || !r.ride) return;
     const cols = r.cols;
     this.history = r.rows.map(row => Object.fromEntries(cols.map((c, i) => [c, row[i] ?? null])) as unknown as Sample);
     this.laps = Array.isArray(r.laps) && r.laps.length ? r.laps : [0];
     this.distance = r.distance || 0; this.energy = r.energy || 0;
-    this.rideStart = r.start ? new Date(r.start) : null;
+    this.status.ride = { ...r.ride, start: r.ride.start ?? r.start };       // older versions kept `start` outside `ride`
     this.makeFit();                                         // a ride left mid-way comes back finished
-    this.status.ride = { ...r.ride, state: 'finished', paused: false, fit: this.fit?.name ?? null };
+    this.setRide({ state: 'finished', paused: false, fit: this.fit?.name ?? null });
   }
 
-  // -- commands: the logger's POST paths ---------------------------------------------------
-  /** One dashboard command. Resolves true when it was accepted (the logger's 200). */
+  /** The logger's copy of the ride: still recording if it was, so it goes on once the trainer is back. */
+  private restoreSeed({ history, laps }: Seed) {
+    this.history = history;
+    this.laps = laps.length ? laps : [0];
+    const last = history[history.length - 1];
+    this.distance = last?.distance_m ?? 0; this.energy = last?.energy_kj ?? 0;
+    if (this.status.ride.state !== 'finished') return;
+    this.makeFit();
+    if (this.status.ride.saved === false) void this.saveFit();
+  }
+
+  /** The ride from its first second, for a logger that (re)started and for this tab's pages. */
+  sendWholeRide() { this.broadcast('init', { history: this.history, laps: this.laps, status: this.status }); }
+
+  private setWorkout(body: string | undefined) {
+    if (body === undefined) return false;
+    if (!this.link) return true;                            // website: the dashboard keeps it in this browser
+    const workout = body ? JSON.parse(body) as Workout : null;
+    this.status = { ...this.status, workout };
+    this.store.save('workout', workout);
+    this.publishStatus();
+    return true;
+  }
+
+  /** The logger is stopping: finish and save the ride, flat road, let go of the trainer. */
+  private async shutdown() {
+    this.finishRide();
+    await Promise.all([this.control.close().then(() => this.devices.close()),
+                       (async () => { while (this.status.ride.saved === false) await sleep(50); })()]);
+    return true;
+  }
+
+  // -- commands: from this tab's pages, or passed on by the logger ---------------------------------------------------
+  /** One dashboard command. Resolves true when it was accepted (HTTP 200 from the logger). */
   async handle(path: string, body?: string): Promise<boolean> {
     const [p, query = ''] = path.split('?');
     const q = new URLSearchParams(query);
     try {
       switch (p) {
         case '/lap': this.addLap(); return true;
-        case '/start': return this.startRide(kgOf(q));
+        case '/start': return this.startRide(kgOf(q), ftpOf(q));
         case '/finish': return this.finishRide() || true;
         case '/resume': return this.resumeRide();
-        case '/pause': return this.setPaused(q.get('on') === '1');
+        case '/pause': return this.setPaused(onOff(q));
         case '/clear': this.clear(); return true;
         case '/ride/weight':
           if (!this.recording) return false;
           this.setRide({ kg: kgOf(q) }); this.publishStatus(); return true;
-        case '/control': this.control.setEnabled(q.get('on') === '1'); return true;
+        case '/control': this.control.setEnabled(onOff(q)); return true;
         case '/control/grade': this.control.setGrade(finite(q.get('pct'))); return true;
         case '/control/power': this.control.setPower(finite(q.get('w'))); return true;
         case '/control/sim': {
           const s: Record<string, number> = {};
-          for (const k of ['difficulty', 'crr', 'cw']) if (q.has(k)) s[k] = finite(q.get(k));
+          for (const [k, v] of q) { if (!SIM_KEYS.includes(k)) return false; s[k] = finite(v); }
+          if (!Object.keys(s).length) return false;
           this.control.setSim(s); return true;
         }
-        case '/ftp-test/start': {
-          const ftp = q.get('ftp') ? Math.trunc(finite(q.get('ftp'))) : null;
-          if (!this.startRide(kgOf(q))) return false;
-          this.ftp.begin(ftp && ftp >= 50 && ftp <= 600 ? ftp : null);
-          return true;
-        }
+        case '/ftp-test/start': return this.startRide(kgOf(q), ftpOf(q), true);
         case '/ftp-test/cancel': return this.ftp.cancel();
         case '/ftp-test/delete': return this.ftp.delete(q.get('id') || '');
         case '/devices/off': {
@@ -314,23 +403,12 @@ export class Engine implements DeviceHost {
           if (role !== 'trainer' && role !== 'hr') return false;
           this.devices.off(role); return true;
         }
-        case '/workout': return body !== undefined;         // the dashboard keeps the workout in this browser
+        case '/workout': return this.setWorkout(body);
+        case '/shutdown': return await this.shutdown();
         default: return false;
       }
     } catch {
       return false;
     }
   }
-}
-
-let engine: Engine | null = null;
-
-/** The one engine of this tab, started on first use. */
-export function getEngine(): Engine {
-  if (!engine) {
-    const demo = typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
-    engine = new Engine(demo);
-    engine.start();
-  }
-  return engine;
 }

@@ -9,13 +9,15 @@ import type { HrSettings } from '../hr/zones';
 import { FileResult, ReviewFile, type Rider } from '../import/review-file';
 import { parseCsv, parseFit, toRide, type RideFile } from '../import/ridefile';
 import { PageHead } from '../nav/nav';
+import { fitFromCsv } from '../engine/fit';
 import { useLoad } from '../hooks/load';
 import { useStored } from '../hooks/stored';
 import { ESTIMATED, FTP_SOURCE_DEFAULT, dayOf, entries, loadByDay, powerCurve, type Entry, type FtpSource,
   type GarminLogRide, type LogRide } from '../log/load';
 import { TrainingLog } from '../log/training-log';
+import { downloadBlob } from '../util/download';
 
-type Picked = { key: string; state: 'loading' } | { key: string; state: 'error'; msg: string } | { key: string; state: 'done'; ride: RideFile; ftp: number | null };
+type Picked = { key: string; state: 'loading' } | { key: string; state: 'error'; msg: string } | { key: string; state: 'done'; ride: RideFile; ftp: number | null; csv?: string };
 
 async function errorOf(res: Response) {
   const data = await res.json().catch(() => null) as { error?: string } | null;
@@ -31,6 +33,11 @@ async function rowsOf<T>(url: string): Promise<T[]> {
 }
 
 const fmtWhen = (d: Date) => d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+// A ride recorded here, as a .FIT made again from its CSV: also for a ride whose tab closed before Finish.
+function downloadFit(csv: string) {
+  const { name, bytes } = fitFromCsv(csv);
+  downloadBlob(new Blob([bytes as BlobPart], { type: 'application/vnd.ant.fit' }), name);
+}
 const PAGE = 15;
 const NONE_HERE: LogRide[] = [], NONE_GARMIN: GarminLogRide[] = [], NO_RESULTS: FtpResult[] = [];
 
@@ -66,9 +73,9 @@ export function PastRides({ rider, coach, garmin = true, log }: { rider: Rider; 
     fetch(url)
       .then(async res => {
         if (!res.ok) return settle({ key: e.key, state: 'error', msg: await errorOf(res) });
-        const ride = e.ride ? toRide(`${e.name}, ${fmtWhen(e.when)}`, parseCsv(await res.text()))
-                            : toRide(e.name, parseFit(await res.arrayBuffer()));
-        settle({ key: e.key, state: 'done', ride, ftp: e.ftp });
+        const csv = e.ride ? await res.text() : undefined;
+        const ride = csv != null ? toRide(`${e.name}, ${fmtWhen(e.when)}`, parseCsv(csv)) : toRide(e.name, parseFit(await res.arrayBuffer()));
+        settle({ key: e.key, state: 'done', ride, ftp: e.ftp, csv });
         requestAnimationFrame(() => resultRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }));
       })
       .catch((err: unknown) => settle({ key: e.key, state: 'error', msg: err instanceof Error ? err.message : 'The ride could not be read.' }));
@@ -129,7 +136,9 @@ export function PastRides({ rider, coach, garmin = true, log }: { rider: Rider; 
           {!picked ? <p className="past-empty">Pick a ride to see its review.</p>
             : picked.state === 'loading' ? <p className="past-empty" role="status">Opening the ride…</p>
             : picked.state === 'error' ? <p className="note err" role="alert">{picked.msg}</p>
-            : <div className="review-file"><FileResult ride={picked.ride} rider={picked.ftp ? { ...rider, ftp: picked.ftp } : rider} coach={coach} /></div>}
+            : <div className="review-file">
+                {picked.csv && <div className="inline"><button onClick={() => downloadFit(picked.csv!)}>Download .FIT</button></div>}
+                <FileResult ride={picked.ride} rider={picked.ftp ? { ...rider, ftp: picked.ftp } : rider} coach={coach} /></div>}
         </div>
       </div>
     </section>

@@ -1,4 +1,4 @@
-// FTP test payloads (status.ftp, logger/ftp_test.py) for the tests.
+// FTP test payloads (status.ftp, engine/ftp-test.ts) for the tests.
 import type { FtpResult, FtpStatus, FtpStep, FtpTestRun } from '../../src/types/feed';
 
 export const PROTOCOL: FtpStep[] = [

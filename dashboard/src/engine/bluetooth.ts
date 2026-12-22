@@ -1,10 +1,9 @@
-// Trainer and heart-rate connections for the website build, with Web Bluetooth (Chrome and Edge on
-// a computer or Android; not Safari or iPhone). Plays the part of Devices, trainer_loop and hr_loop in
-// logger/thinkrider_logger.py: the same status fields, and each device reconnects by itself if it drops.
+// Trainer and heart-rate connections with Web Bluetooth (Chrome and Edge on a computer or Android; not
+// Safari or iPhone). Each device reconnects by itself if it drops.
 //
 // Browsers don't let a page scan for devices: the rider picks one in the browser's own list
-// (pick(), from a click). Chrome remembers that permission, so on the next visit the page reconnects
-// to the same devices by itself where the browser offers getDevices().
+// (pick(), from a click). Where the browser offers getDevices() (Chrome keeps it behind a flag), the page
+// reconnects to the same devices by itself after a reload; elsewhere it takes a click again.
 import type { DeviceChoice, DeviceRole, HrState, TrainerState } from '../types/feed';
 import type { ControlLink } from './control';
 import { CadenceCalc, UUID, decodeCsc, decodeCyclingPower, decodeFec, decodeHr, decodeIndoorBikeData, parseFeatures, parsePowerRange,
@@ -16,6 +15,7 @@ export interface DeviceHost {
   setHr(state: HrState, device?: string | null): void;
   update(r: Reading): void;                    // a trainer packet
   updateHr(bpm: number): void;                 // a heart-rate device packet
+  packet(service: string, characteristic: string, d: DataView): void;      // any packet, for the raw log
   power(): number;                             // the latest power, for the demo watch
   control: {
     attach(link: ControlLink): void; detach(): void; onIndication(d: DataView): void; onStatus(op: number): void;
@@ -36,7 +36,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const ROLES: DeviceRole[] = ['trainer', 'hr'];
 const OFF: DeviceChoice = { mode: 'off' };
 
-// Demo ride (?demo): a simulated trainer and watch, like the logger's --demo.
+// Demo ride (?demo on the website, --demo with the logger): a simulated trainer and watch.
 const DEMO = { trainer: { address: 'DEMO-X2MAX', name: 'X2Max (demo)' }, hr: { address: 'DEMO-FR165', name: 'Forerunner 165 (demo)' } };
 
 interface Run { alive: boolean; device?: BluetoothDevice }
@@ -87,6 +87,9 @@ export class Devices {
     this.remember(role, { ...this.choice[role], mode: 'off' });
     this.idle(role);
   }
+
+  /** The logger is stopping: let go of both, but keep the picks. */
+  close() { for (const r of ROLES) { this.stop(r); this.idle(r); } }
 
   private remember(role: DeviceRole, c: DeviceChoice) {
     this.choice = { ...this.choice, [role]: c };
@@ -151,7 +154,7 @@ export class Devices {
     const char = async (s: BluetoothRemoteGATTService | null, u: string) => { try { return s ? await s.getCharacteristic(u) : null; } catch { return null; } };
     const listen = async (c: BluetoothRemoteGATTCharacteristic | null, fn: (d: DataView) => void) => {
       if (!c) return false;
-      c.addEventListener('characteristicvaluechanged', () => { if (c.value) { try { fn(c.value); } catch (e) { console.warn('decode', e); } } });
+      c.addEventListener('characteristicvaluechanged', () => { if (c.value) { h.packet(c.service.uuid, c.uuid, c.value); try { fn(c.value); } catch (e) { console.warn('decode', e); } } });
       try { await c.startNotifications(); return true; } catch { return false; }
     };
     const [ftms, cps, csc, hrs, fecSvc] = await Promise.all([svc(UUID.ftms), svc(UUID.cps), svc(UUID.csc), svc(UUID.hrs), svc(UUID.fecService)]);
@@ -186,7 +189,7 @@ export class Devices {
         if (!c) return;
         const ch = await (await c.server.getPrimaryService(UUID.hrs)).getCharacteristic(UUID.hrMeasurement);
         ch.addEventListener('characteristicvaluechanged', () => {
-          if (ch.value) { try { this.host.updateHr(decodeHr(ch.value).heart_rate_bpm!); } catch { /* bad packet */ } }
+          if (ch.value) { this.host.packet(UUID.hrs, UUID.hrMeasurement, ch.value); try { this.host.updateHr(decodeHr(ch.value).heart_rate_bpm!); } catch { /* bad packet */ } }
         });
         await ch.startNotifications();
         if (!run.alive) { c.server.disconnect(); return; }
@@ -253,7 +256,7 @@ function gauss(mu: number, sigma: number) {
   return mu + sigma * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
-/** Road speed (km/h) for a power on a grade: air drag + rolling resistance + climbing (as the logger's demo). */
+/** Road speed (km/h) for a power on a grade: air drag + rolling resistance + climbing. */
 export function demoSpeed(powerW: number, gradePct: number, massKg = 85): number {
   if (powerW <= 0 && gradePct >= 0) return 0;
   const k = massKg * 9.81 * (0.004 + gradePct / 100);

@@ -1,7 +1,7 @@
-// The website build's .FIT (web/fit.ts) against the logger's own writer: same ride, same bytes.
-// test/fixtures/logger-fit.json was made with build_fit() in logger/fit_file.py (TZ=UTC).
+// The .FIT (engine/fit.ts), byte for byte as the Mac logger's old Python writer made it.
+// test/fixtures/logger-fit.json was made with that code (TZ=UTC); more rides in engine-golden.test.ts.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { buildFit, fitName } from '../../src/web/fit';
+import { buildFit, fitFromCsv, fitName } from '../../src/engine/fit';
 import { parseFit } from '../../src/import/ridefile';
 import fixture from '../fixtures/logger-fit.json';
 import type { Sample } from '../../src/types/feed';
@@ -28,7 +28,17 @@ describe('web .FIT', () => {
     expect(() => buildFit([], [0])).toThrow();
   });
 
-  it('names the file like the logger', () => {
+  it('makes the same file again from the ride’s CSV in rides/', () => {
+    const laps = fixture.laps as number[];
+    const cols = ['t', 'timestamp_utc', 'lap', 'power_w', 'cadence_rpm', 'speed_kmh', 'heart_rate_bpm', 'distance_m', 'energy_kj', 'grade_pct'] as const;
+    const rows = (fixture.history as Sample[]).map((s, i) =>
+      [...cols.map(c => (c === 'lap' ? laps.filter(l => l <= i).length : s[c]) ?? ''), fixture.kg, 230].join(','));
+    const { bytes, name } = fitFromCsv([[...cols, 'weight_kg', 'ftp_w'].join(','), ...rows].join('\r\n') + '\r\n');
+    expect(hex(bytes)).toBe(fixture.hex);
+    expect(name).toMatch(/^ride_\d{8}_\d{6}\.fit$/);
+  });
+
+  it('names the file ride_date_time.fit', () => {
     expect(fitName(new Date(2026, 11, 6, 7, 5, 9))).toBe('ride_20261206_070509.fit');
   });
 });
