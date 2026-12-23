@@ -18,7 +18,7 @@ export const useVoiceSettings = () => useStored<VoiceSettings>('voice', VOICE_DE
 const SAMPLE = 'Step 4 of 10. 3 minutes, 280 watts, 95 rpm.';
 const CUES: [keyof VoiceSettings, string][] = [
   ['steps', 'Each new step, 30 s warning, halfway'],
-  ['countdown', '3, 2, 1 into a harder step and before Start'],
+  ['countdown', '3, 2, 1 into a harder step and before Start or Resume'],
   ['offTarget', '“Up 20 watts” in place of the beep'],
   ['laps', 'Lap time and power'],
   ['ftp', 'FTP test coaching'],

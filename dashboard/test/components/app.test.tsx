@@ -8,10 +8,19 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeEventSource, latestStream } from '../fixtures/eventsource';
 import { ride } from '../fixtures/ride';
-import { finished, recording, status } from '../fixtures/status';
+import { control, finished, recording, status } from '../fixtures/status';
+import { gpx } from '../fixtures/gpx';
+import { parseGpx } from '../../src/route/route';
 import type { Status } from '../../src/types/feed';
 
 vi.mock('../../src/charts/charts', () => ({ Charts: () => <div data-testid="charts" /> }));
+// one famous climb on the Routes page (the real list is built from GPX files by scripts/route-presets.mjs)
+vi.mock('../../src/route/presets.json', async () => {
+  const { parseGpx } = await import('../../src/route/route');
+  const { gpx } = await import('../fixtures/gpx');
+  return { default: [{ id: 'test', from: 'the bottom', place: 'Testland', region: 'world',
+                       route: parseGpx(gpx(4000, d => 100 + d * 0.07, { name: 'Famous test climb' })) }] };
+});
 
 const posted = () => vi.mocked(fetch).mock.calls.map(c => c[0]);
 
@@ -266,6 +275,45 @@ describe('pause', () => {
     expect(posted()).toContain('/pause?on=0');
   });
 
+  it('Resume counts down first, then posts /pause?on=0', async () => {
+    localStorage.setItem('x2max.startCountdown', '3');
+    const user = await renderApp(paused(), ride(Array(30).fill(200)));
+    await user.click(screen.getByRole('button', { name: /^Resume/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Ride resumes in' });
+    expect(within(dialog).getByRole('timer')).toHaveTextContent('3');
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: /^Cancel resume/ })).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(2000));
+    expect(posted()).not.toContain('/pause?on=0');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(posted()).toContain('/pause?on=0');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('P again while counting cancels the resume, Pause has no countdown', async () => {
+    localStorage.setItem('x2max.startCountdown', '3');
+    const user = await renderApp(paused(), ride(Array(30).fill(200)));
+    await user.keyboard('p');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('p');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(posted()).not.toContain('/pause?on=0');
+    latestStream().emit('status', recording());
+    await user.keyboard('p');
+    expect(posted()).toContain('/pause?on=1');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('stops if the ride is resumed from another device', async () => {
+    localStorage.setItem('x2max.startCountdown', '3');
+    const user = await renderApp(paused(), ride(Array(30).fill(200)));
+    await user.keyboard('p');
+    act(() => latestStream().emit('status', recording()));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5000));
+    expect(posted()).not.toContain('/pause?on=0');
+  });
+
   it('while paused the strip and the ride time say so and the numbers are live', async () => {
     await renderApp(paused(), ride(Array(75).fill(250)));
     expect(screen.getByText(/Ride 1 paused/)).toBeInTheDocument();
@@ -328,6 +376,17 @@ describe('finished', () => {
     expect(posted()).toContain('/resume');
     const strava = screen.getByRole('link', { name: 'Send to Strava' });
     expect(strava).toHaveAttribute('href', '/ride.fit');
+  });
+
+  it('Resume ride counts down first, then posts /resume', async () => {
+    localStorage.setItem('x2max.startCountdown', '3');
+    const user = await renderApp(finished(), ride([200, 200]));
+    await user.click(screen.getByRole('button', { name: 'Resume ride' }));
+    expect(screen.getByRole('dialog', { name: 'Ride resumes in' })).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(2000));
+    expect(posted()).not.toContain('/resume');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(posted()).toContain('/resume');
   });
 
   it('Clear on Live needs a second press', async () => {
@@ -732,5 +791,79 @@ describe('connection', () => {
     expect(pills).toHaveAttribute('href', '#devices');
     expect(pills).toHaveTextContent('Trainer lost · reconnecting (timer paused)');
     expect(pills).toHaveTextContent('HR · looking for watch or strap');
+  });
+});
+
+describe('Routes page', () => {
+  const CLIMB = gpx(3000, d => 20 + d * 0.06, { name: 'Sa Calobra test' });   // a steady 6 % climb
+  const keep = () => localStorage.setItem('x2max.route', JSON.stringify(parseGpx(CLIMB)));
+  const grades = () => posted().filter(p => String(p).startsWith('/control/grade'));
+
+  it('imports a GPX route: its numbers, profile and kilometres', async () => {
+    window.location.hash = '#route';
+    const user = await renderApp();
+    const page = screen.getByRole('region', { name: 'Routes' });
+    await user.upload(within(page).getByLabelText('Import GPX route'), new File([CLIMB], 'climb.gpx', { type: 'application/gpx+xml' }));
+    const route = await within(page).findByRole('region', { name: 'Sa Calobra test' });
+    expect(route).toHaveTextContent('Distance3.00 km');
+    expect(route).toHaveTextContent('Climbing180 m');
+    expect(within(route).getByRole('img', { name: /Elevation profile of Sa Calobra test: 3.00 km, 180 m of climbing/ })).toBeInTheDocument();
+    expect(route).toHaveTextContent('Starts when you press Start');
+    expect(within(page).getAllByRole('row')).toHaveLength(4);                 // header + 3 km
+    expect(JSON.parse(localStorage.getItem('x2max.route')!).name).toBe('Sa Calobra test');
+    await user.click(within(page).getByRole('button', { name: 'Remove route' }));
+    expect(within(page).queryByRole('region', { name: 'Sa Calobra test' })).not.toBeInTheDocument();
+  });
+
+  it('a famous climb loads with one press', async () => {
+    window.location.hash = '#route';
+    const user = await renderApp();
+    const famous = screen.getByRole('region', { name: 'Famous climbs' });
+    expect(within(famous).getByRole('heading', { name: 'Around the world' })).toBeInTheDocument();
+    expect(within(famous).queryByRole('heading', { name: 'Brazil' })).not.toBeInTheDocument();     // none there
+    const climb = within(famous).getByRole('button', { name: /Famous test climb/ });
+    expect(climb).toHaveTextContent('from the bottom · Testland4.00 km · 280 m up · 7.0 % average');
+    await user.click(climb);
+    expect(climb).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Famous test climb' })).toHaveTextContent('Climbing280 m');
+  });
+
+  it('says why a file cannot be used', async () => {
+    window.location.hash = '#route';
+    const user = await renderApp();
+    await user.upload(screen.getByLabelText('Import GPX route'), new File([gpx(2000, null)], 'flat.gpx'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('no elevation');
+  });
+
+  it('with Trainer control off, offers to turn it on', async () => {
+    window.location.hash = '#route';
+    keep();
+    const user = await renderApp();
+    await user.click(screen.getByRole('button', { name: 'Turn on Trainer control' }));
+    expect(posted()).toContain('/control?on=1');
+  });
+
+  it('while recording in Climb the trainer gets the road’s grade, and Live shows where you are', async () => {
+    keep();
+    await renderApp(recording({ control: control({ enabled: true, state: 'on', mode: 'sim' }) }), ride(Array(120).fill(250)));
+    expect(grades()).toEqual(['/control/grade?pct=6']);
+    const band = screen.getByRole('region', { name: 'Route' });
+    expect(band).toHaveTextContent('Sa Calobra test');
+    expect(band).toHaveTextContent('6.0 %');
+    expect(band).toHaveTextContent(/still to climb/);
+    expect(screen.getByRole('region', { name: 'Trainer control' })).toHaveTextContent('The route sets the grade as you ride.');
+  });
+
+  it('ERG keeps its power: the route only moves along', async () => {
+    keep();
+    await renderApp(recording({ control: control({ enabled: true, state: 'on', mode: 'erg' }) }), ride(Array(60).fill(250)));
+    expect(grades()).toEqual([]);
+  });
+
+  it('before Start the route waits, and nothing is sent', async () => {
+    keep();
+    await renderApp(status({ control: control({ enabled: true, state: 'on', mode: 'sim' }) }));
+    expect(screen.getByRole('region', { name: 'Route' })).toHaveTextContent('Starts with the ride.');
+    expect(grades()).toEqual([]);
   });
 });

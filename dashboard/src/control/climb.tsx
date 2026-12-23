@@ -134,24 +134,27 @@ export function ClimbBand({ ctl, ftp, follow }: { ctl: ControlStatus; ftp: numbe
 // In ERG a step without a power target (free ride, max effort, the FTP test's hard efforts) hands
 // the trainer back to Climb at the step's grade or 0 %, so the rider sets the power; the next step
 // with a power target goes back to ERG (`freed`).
+// While a route is ridden (`road` = the road's grade) the route sets the grade in Climb: step grades
+// are left out, and a step without a power target hands ERG back to Climb at the road's grade.
 // The command is worked out while rendering; the effect only sends it to the trainer when it changes.
 interface Command { key: string; send: () => void; freed?: boolean }
-function workoutCommand(ctl: ControlStatus | undefined, at: WorkoutAt | null, recording: boolean, freed: boolean): Command | null {
+function workoutCommand(ctl: ControlStatus | undefined, at: WorkoutAt | null, recording: boolean, freed: boolean, road: number | null): Command | null {
   if (!recording || !ctl || !ctl.enabled || ctl.state !== 'on' || !at) return null;
   if ((ctl.mode === 'erg' || freed) && at.target != null) {
     const w = Math.round(at.target / 5) * 5;            // ramps: a new target every 5 W
     return { key: `${at.i}:p${w}`, send: () => sendPower(w), freed: false };
   }
-  const grade = at.s.grade;
+  const grade = road ?? at.s.grade;
   if (ctl.mode === 'erg' && at.target == null) return { key: `${at.i}:free`, send: () => sendGrade(grade ?? 0), freed: true };
+  if (road != null) return null;
   if (grade != null) return { key: `${at.i}:g${grade}`, send: () => sendGrade(grade) };
   return null;
 }
 
-export function useWorkoutControl({ ctl, at, recording }: { ctl: ControlStatus | undefined; at: WorkoutAt | null; recording: boolean }) {
+export function useWorkoutControl({ ctl, at, recording, road = null }: { ctl: ControlStatus | undefined; at: WorkoutAt | null; recording: boolean; road?: number | null }) {
   const [freed, setFreed] = useState(false);            // the workout took the trainer out of ERG
   if (freed && (!recording || !ctl || !ctl.enabled)) setFreed(false);
-  const cmd = workoutCommand(ctl, at, recording, freed);
+  const cmd = workoutCommand(ctl, at, recording, freed, road);
   const key = cmd ? cmd.key : null;
   const send = useEffectEvent(() => {
     if (!cmd) return;

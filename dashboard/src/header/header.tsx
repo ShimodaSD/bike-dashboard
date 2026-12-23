@@ -42,7 +42,7 @@ const Logo = () => (
 
 export interface Actions {
   finishArmed: boolean; startArmed: boolean; paused: boolean;
-  counting: number | null;              // seconds left of the countdown before Start, null when none runs
+  counting: number | null;              // seconds left of the countdown before Start or Resume, null when none runs
   lap: () => void; finish: (fromKey?: boolean) => void; start: (fromKey?: boolean) => void; pause: () => void;
   connect: (() => void) | null;         // no trainer: Start becomes Connect trainer
 }
@@ -70,7 +70,7 @@ export function Header({ status, ride, act, page, onNavigate, tools }: HeaderPro
         {recording ? <>
           <button className="primary lap" onClick={act.lap} aria-keyshortcuts="L">Lap <Kbd k="L" /></button>
           <button className={'pause' + (act.paused ? ' on' : '')} onClick={act.pause} aria-keyshortcuts="P"
-                  aria-pressed={act.paused}>{act.paused ? 'Resume' : 'Pause'} <Kbd k="P" /></button>
+                  aria-pressed={act.paused}>{act.counting != null ? 'Cancel resume' : act.paused ? 'Resume' : 'Pause'} <Kbd k="P" /></button>
           <button className={armedCls(act.finishArmed, 'finish')} onClick={() => act.finish()} aria-keyshortcuts="F">
             {act.finishArmed ? `${PRESS} again to finish` : <>Finish <Kbd k="F" /></>}</button>
         </> : act.connect ? <button className="start" onClick={act.connect} aria-keyshortcuts="S"

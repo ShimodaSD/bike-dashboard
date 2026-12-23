@@ -16,7 +16,7 @@
 // rendering. Effects are kept for real outside systems only: feeding the uPlot charts, document key
 // handling, the ride state on <html>, and the trainer / audio.
 //
-// Pages (hooks/route.ts, nav/nav.tsx): Live, Training, Stats, Past rides, Devices, Settings, picked by the
+// Pages (hooks/route.ts, nav/nav.tsx): Live, Training, Routes, Stats, Past rides, Devices, Settings, picked by the
 // URL hash. The feed and the ride buttons live above the pages, so a ride keeps recording and stays
 // in reach on every page.
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
@@ -48,6 +48,8 @@ import { RideReview } from './review/review-panel';
 import { TimeInHrZone, TimeInZone } from './review/zones';
 import { Settings, type LiveRate } from './settings/settings';
 import { StatsPage } from './stats/stats-page';
+import { RouteBand, RoutePage, useRouteControl } from './route/route-page';
+import { routeProgress, type RouteData, type SpeedFrom } from './route/route';
 import { Train } from './train/train';
 import type { FtpResult, RideState, RideStatus } from './types/feed';
 import type { Workout } from './types/workout';
@@ -97,6 +99,17 @@ export function App() {
     void send('/workout', w ? JSON.stringify(w) : '');
   };
   const rideWo = useRideWorkout(ride, wo);
+  // A GPX route (Routes page): it starts with the ride, or where it was loaded or restarted mid-ride
+  // (`routeRun`, kept for that ride only). Where the rider is comes from the samples, while rendering.
+  const rideId = `${ride.dir ?? ''}:${ride.n ?? 0}`;
+  const [gpx, setGpx] = useStored<RouteData | null>('route', null);
+  const [routeRun, setRouteRun] = useStored<{ ride: string; from: number } | null>('routeRun', null);
+  const [speedFrom, setSpeedFrom] = useStored<SpeedFrom>('routeSpeed', 'virtual');
+  const routeFrom = routeRun?.ride === rideId ? routeRun.from : 0;
+  const routeAt = useMemo(() => (gpx && mode !== 'ready' ? routeProgress(gpx, hist, routeFrom, rideKg ?? 75, speedFrom) : null),
+    [version, gpx, mode, routeFrom, rideKg, speedFrom]); // eslint-disable-line react-hooks/exhaustive-deps -- hist grows in place
+  const routeHere = () => setRouteRun(mode === 'recording' ? { ride: rideId, from: hist.length } : null);
+  const setRoute = (r: RouteData | null) => { setGpx(r); routeHere(); };
   const [woSound, setWoSound] = useStored('workoutSound', true);
   const [voice, setVoice] = useVoiceSettings();
   const [ftpHide] = useStored('ftpHideLive', false);
@@ -122,15 +135,20 @@ export function App() {
   const [finishArmed, pressFinish] = useArmed(ride.state);
   const [startArmed, pressStart] = useArmed(ride.state);
   const [testArmed, pressTest] = useArmed(ride.state);
-  // The countdown before a ride or FTP test starts. Stops by itself if the ride starts or ends
-  // elsewhere (another device). With voice cues on, it says the numbers.
+  // The countdown before a ride or FTP test starts, or resumes after a pause. Stops by itself if the
+  // ride starts, ends, pauses or resumes elsewhere (another device). With voice cues on, it says the numbers.
   const [countdownS, setCountdownS] = useStored('startCountdown', 3);
-  const countdown = useCountdown(mode);
-  const [countdownWhat, setCountdownWhat] = useState('Ride');
+  const countdown = useCountdown(`${mode}:${paused}`);
+  const [countdownWhat, setCountdownWhat] = useState('Ride starts in');
   const withCountdown = (what: string, go: () => void) => {
     setCountdownWhat(what);
     countdown.begin(countdownS, go, voice.on && voice.countdown
       ? n => say([{ text: String(n), pri: PRI.ride }], { voice: voice.voice, rate: voice.rate }) : undefined);
+  };
+  // Resume ride (a finished ride carries on): the same countdown; a second press while counting stops it.
+  const resumeRide = () => {
+    if (countdown.left != null) return countdown.cancel();
+    goLive(); withCountdown(`${status.ftp?.test ? 'FTP test' : 'Ride'} resumes in`, () => post('/resume'));
   };
   const lapStart = laps[laps.length - 1] || 0;
   const lapFlash = mode === 'recording' && laps.length > 1 && hist.length - lapStart < LAP_FLASH_S ? laps.length : 0;
@@ -163,12 +181,16 @@ export function App() {
   const act: Actions = {
     finishArmed, startArmed, paused, connect, counting: countdown.left,
     lap: () => post('/lap'),
-    pause: () => post(`/pause?on=${paused ? 0 : 1}`),
+    pause: () => {
+      if (countdown.left != null) return countdown.cancel();   // a second press while counting stops it
+      if (!paused) return post('/pause?on=1');
+      withCountdown(`${status.ftp?.test ? 'FTP test' : 'Ride'} resumes in`, () => post('/pause?on=0'));
+    },
     finish: (fromKey = false) => pressFinish(() => post('/finish'), fromKey),
     start: (fromKey = false) => {
       if (countdown.left != null) return countdown.cancel();   // a second press while counting stops it
       setAutoDevices(false); goLive();                  // a new ride: back to the live numbers
-      const start = () => withCountdown('Ride', () => post(`/start?ftp=${Math.round(ftp)}${kg ? `&kg=${kg}` : ''}`));   // both saved with the ride
+      const start = () => withCountdown('Ride starts in', () => post(`/start?ftp=${Math.round(ftp)}${kg ? `&kg=${kg}` : ''}`));   // both saved with the ride
       return unsaved ? pressStart(start, fromKey) : start();
     },
   };
@@ -177,7 +199,7 @@ export function App() {
   const ftpRun = ftpStatus?.test ?? null;
   const startTest = () => {
     if (countdown.left != null) return countdown.cancel();
-    const go = () => { setAutoDevices(false); goLive(); withCountdown('FTP test', () => startFtpTest(ftp, kg)); };
+    const go = () => { setAutoDevices(false); goLive(); withCountdown('FTP test starts in', () => startFtpTest(ftp, kg)); };
     return unsaved ? pressTest(go) : go();
   };
   const testWo = useMemo(() => (ftpStatus ? protocolWorkout(ftpStatus.protocol) : null), [ftpStatus?.protocol]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -187,8 +209,11 @@ export function App() {
   // trainer control: climb / ERG, workout steps drive it while recording
   const ctl = status.control;
   const woAt = activeWo && mode === 'recording' ? workoutAt(activeWo, Math.max(0, hist.length - (testing ? ftpRun?.t0 ?? 0 : 0)), ftp) : null;
-  useWorkoutControl({ ctl, at: woAt, recording: mode === 'recording' });
-  const woDrives = testing && ctl && ctl.mode === 'erg' ? 'The FTP test sets the power at each step and lets you set it in the hard efforts.'
+  const riding = !!gpx && mode === 'recording' && !!routeAt && !routeAt.done;
+  useRouteControl({ ctl, at: routeAt, active: riding });
+  useWorkoutControl({ ctl, at: woAt, recording: mode === 'recording', road: riding ? routeAt.grade : null });
+  const woDrives = gpx && ctl?.mode !== 'erg' ? 'The route sets the grade as you ride.'
+                 : testing && ctl && ctl.mode === 'erg' ? 'The FTP test sets the power at each step and lets you set it in the hard efforts.'
                  : activeWo && activeWo.segs.some(s => s.grade != null) ? 'Workout steps with a grade set it when they start.'
                  : activeWo && ctl && ctl.mode === 'erg' ? 'The workout sets the power at each step.' : null;
   const showCtl = ctl && (status.connected || ctl.enabled || ctl.msg);
@@ -246,6 +271,8 @@ export function App() {
         {host?.here && mode === 'recording' && <> <b>Keep this tab open:</b> it is still recording, and the whole ride is saved when the logger is back.</>}</div>}
       {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }} builder={{ ftp, setWo }}
                                  ftpTest={{ ftpStatus, ftp, setFtp, recording: mode === 'recording', startArmed: testArmed, onStart: startTest }} />
+      : page === 'route' ? <RoutePage route={gpx} setRoute={setRoute} at={routeAt} mode={mode} ctl={ctl} kg={rideKg}
+                                     speedFrom={speedFrom} setSpeedFrom={setSpeedFrom} onRestart={routeHere} />
       : page === 'stats' ? <StatsPage ftp={ftp} kg={rideKg} loaded={wo} log={!WEB}
                                      current={hist.length ? { hist, version, ftp, recording: mode === 'recording',
                                                               wo: ftpRun ? testWo : rideWo, label: ftpRun ? 'This FTP test' : undefined } : null} />
@@ -260,11 +287,12 @@ export function App() {
                                         recording={mode === 'recording'} voice={voice} setVoice={setVoice}
                                         countdown={countdownS} setCountdown={setCountdownS} />
       : <div className="live">
-      <RideStrip ride={ride} seconds={hist.length} startArmed={startArmed} lapFlash={lapFlash} noTrainer={mode === 'recording' ? status.state === 'off' : noTrainer} connect={canConnect() ? connect : null}
+      <RideStrip onResume={resumeRide} ride={ride} seconds={hist.length} startArmed={startArmed} lapFlash={lapFlash} noTrainer={mode === 'recording' ? status.state === 'off' : noTrainer} connect={canConnect() ? connect : null}
                  sent={sent || NOT_SENT} onDownload={markSent} ftpTest={testing}
                  onFtpTest={ftpStatus && online ? startTest : undefined} />
       {ftpStatus && ftpRun && mode !== 'ready' && <FtpTestBand ftpStatus={ftpStatus} hist={hist} mode={mode} ftp={ftp} setFtp={setFtp} />}
       {showCtl && <ClimbBand ctl={ctl} ftp={ftp} follow={woDrives} />}
+      {gpx && <RouteBand route={gpx} at={routeAt} mode={mode} />}
       {activeWo && mode !== 'finished' ? <WorkoutBand wo={activeWo} t={woT} mode={mode} ftp={ftp} sound={beepOn}
                             onRemove={testing ? undefined : () => setWo(null)} paused={paused} {...reading} /> : null}
       {mode === 'finished' && hist.length > 0 && <RideReview hist={hist} st={st} ftp={ftp} workout={rideWo} woStart={0} ftpTest={!!ftpRun}

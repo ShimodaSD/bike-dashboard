@@ -131,7 +131,7 @@ export function Settings({ ftp, setFtp, kg, setKg, sex, setSex, onCsv, canCsv, s
           <p className="help">Automatic is instant on a computer and battery saver on a phone or tablet.</p>
         </div>
         <div className="field">
-          <label htmlFor="countdown">Countdown at Start</label>
+          <label htmlFor="countdown">Countdown at Start and Resume</label>
           <div className="inline">
             <select id="countdown" value={countdown} onChange={e => setCountdown(+e.target.value)}>
               <option value={0}>Off</option>
@@ -140,7 +140,7 @@ export function Settings({ ftp, setFtp, kg, setKg, sex, setSex, onCsv, canCsv, s
               <option value={10}>10 seconds</option>
             </select>
           </div>
-          <p className="help">Time to get on the bike after pressing Start. Recording begins when it reaches zero.</p>
+          <p className="help">Time to get on the bike after pressing Start or Resume. Recording begins when it reaches zero.</p>
         </div>
       </section>
       <VoiceSettingsPanel cfg={voice} setCfg={setVoice} />

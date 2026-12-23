@@ -35,6 +35,8 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   src/voice/          spoken cues: what to say when (cues.ts), the browser's voice (speak.ts), Settings › Voice
   src/import/         reading ride files (.fit / .tcx / .gpx / CSV) for a review
   src/stats/          Stats page (#stats): every number of a ride and how precisely it followed its workout
+  src/route/          Routes page (#route): a GPX route the trainer follows, its elevation profile and where you are
+  routes/             the famous climbs: drop their GPX files here and run pnpm routes (scripts/route-presets.mjs)
   src/past/           Past rides page (#rides): the training log and every ride, pick one to review
   src/log/            training log: ride load, fitness / fatigue / form, power curve, its chart
   src/backend/        which build this is (mode.ts), the one way the pages talk to the engine (api.ts)
@@ -420,3 +422,9 @@ pnpm test:all                 # typecheck + Vitest + Playwright
 Every pull request runs all of this on GitHub (`.github/workflows/checks.yml`). It also rebuilds
 `dashboard/dashboard.html` and fails if the committed file is different: run `pnpm build` in
 `dashboard/` and commit the result.
+
+`node scripts/check-versions.mjs` checks that everything is on its latest version: Node on the newest
+LTS line, Python on the newest release line (Python has no LTS), pnpm, the npm and Python packages, and the
+GitHub Actions. It lists what is behind (major, minor or patch) and exits 1 if anything is. It needs
+`pnpm install` in `dashboard/` first. GitHub runs it every Monday and on demand
+(`.github/workflows/versions.yml`), never on pull requests.

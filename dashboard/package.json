@@ -10,6 +10,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:web": "playwright test -c playwright.web.config.ts",
+    "routes": "node scripts/route-presets.mjs",
     "test:all": "pnpm typecheck && pnpm test && pnpm test:e2e"
   },
   "dependencies": {
