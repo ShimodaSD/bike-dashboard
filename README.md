@@ -24,6 +24,8 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   src/voice/          spoken cues: what to say when (cues.ts), the browser's voice (speak.ts), Settings › Voice
   src/import/         reading ride files (.fit / .tcx / .gpx / CSV) for a review
   src/stats/          Stats page (#stats): every number of a ride and how precisely it followed its workout
+  src/route/          Routes page (#route): a GPX route the trainer follows, its elevation profile and where you are
+  routes/             the famous climbs: drop their GPX files here and run pnpm routes (scripts/route-presets.mjs)
   src/past/           Past rides page (#rides): the training log and every ride, pick one to review
   src/log/            training log: ride load, fitness / fatigue / form, power curve, its chart
   src/backend/        which build this is (mode.ts) and the one way the pages talk to their backend (api.ts)

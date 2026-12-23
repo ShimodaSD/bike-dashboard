@@ -110,6 +110,8 @@ input[aria-invalid=true] { border-color: var(--critical); }
 .nav a[aria-current=page] { color: var(--text-primary); font-weight: 600; border-bottom-color: var(--power); }
 .nav-rec { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--critical); }
 .nav-rec.paused { background: var(--warning); }
+.nav-short { display: none; }
+@media (max-width: 560px) { .nav-short { display: inline; } }
 .nav-time { font-size: 13px; color: var(--rec-text); font-variant-numeric: tabular-nums; }
 
 /* ---------------- pages behind the tabs (Training, Past rides, Devices, Settings) */
@@ -758,8 +760,10 @@ button.primary kbd, button.start kbd { background: rgba(19, 23, 26, .12); border
 @media (max-width: 560px) {
   .tile { padding: 12px 14px; border-radius: 18px; }
   .strip { border-radius: 18px; }
-  .nav ul { display: flex; }
-  .nav a { padding: 0 9px; font-size: 13px; }
+  .nav ul { display: flex; padding: 3px; gap: 0; }
+  .nav a { padding: 0 6px; font-size: 13px; }
+  /* seven tabs in one row: the long labels shorten (the full one stays the link's name) */
+  .nav-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* ride buttons in a floating dock */
   .controls { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 8px;
               background: var(--solid); border: 1px solid var(--rim); border-radius: 999px;
@@ -1121,3 +1125,85 @@ dialog.countdown::backdrop { background: rgba(8, 10, 9, .6); backdrop-filter: bl
   .sp-vs th, .sp-vs td { padding: 7px 4px; white-space: normal; }
   .sp-vs th[scope="row"] { padding-left: 0; }
 }
+
+/* ---------------- Routes page (#route) and the route band on Live (route/route-page.tsx):
+   an elevation profile coloured by grade, one warm hue that gets brighter the steeper the road
+   (descents grey), the ridden part dimmed and a dot where you are. */
+:root { --g-down: #5d6066; --g0: #4f4237; --g1: #7f532f; --g2: #b9622a; --g3: #ec7f35; --g4: #ffc08a; }
+.piece.down { fill: var(--g-down); stroke: var(--g-down); background: var(--g-down); }
+.piece.g0 { fill: var(--g0); stroke: var(--g0); background: var(--g0); }
+.piece.g1 { fill: var(--g1); stroke: var(--g1); background: var(--g1); }
+.piece.g2 { fill: var(--g2); stroke: var(--g2); background: var(--g2); }
+.piece.g3 { fill: var(--g3); stroke: var(--g3); background: var(--g3); }
+.piece.g4 { fill: var(--g4); stroke: var(--g4); background: var(--g4); }
+.route-page h3 { font-size: 18px; font-weight: 650; margin: 0; }
+.rp-load .inline { display: flex; gap: 8px; flex-wrap: wrap; }
+.rp-load .help { margin: 8px 0 0; }
+.rp-route { display: flex; flex-direction: column; gap: 14px; }
+.rp-title { display: flex; flex-direction: column; gap: 10px; }
+.rp-facts, .rp-now { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 18px; }
+.rp-facts dt, .rp-now dt { font-size: 12px; color: var(--text-muted); }
+.rp-facts dd, .rp-now dd { margin: 2px 0 0; font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.rp-facts dd small, .rp-now dd small { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+.rp-now { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); }
+.rp-now dd { font-size: 26px; }
+.rp-now .grade dd { color: var(--g3); }
+.rp-now .grade.down dd, .rp-now .grade.g0 dd { color: var(--text-primary); }
+.rp-wait { margin: 0; color: var(--text-secondary); font-size: 14px; }
+.rp-profile { position: relative; }
+.rp-plot { position: relative; height: 240px; margin-left: 44px; touch-action: pan-y; }
+.rp-profile.compact .rp-plot { height: 64px; margin-left: 0; }
+.rp-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.rp-plot .grid { stroke: var(--grid); stroke-width: 1; }
+.rp-plot .piece { stroke-width: 1px; }   /* covers the hairline seams between pieces */
+.rp-plot .ridge { fill: none; stroke: var(--text-primary); stroke-opacity: .55; stroke-width: 1.5; stroke-linejoin: round; }
+.rp-plot .ridden { fill: var(--page); opacity: .55; }
+.rp-plot .you { stroke: var(--text-primary); stroke-width: 2; }
+.rp-plot .cross { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; }
+.rp-plot .ytick { position: absolute; left: -44px; width: 38px; text-align: right; transform: translateY(-50%);
+                  font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.rp-you { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; pointer-events: none;
+          background: var(--text-primary); box-shadow: 0 0 0 3px var(--page); }
+.rp-xaxis { margin-left: 44px; }
+.rp-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-secondary); }
+.rp-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.rp-legend i, .rp-km i.piece { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.rp-ride { display: flex; flex-direction: column; gap: 12px; }
+.rp-ride .field { margin: 0; }
+.rp-ride .inline { display: flex; gap: 8px; flex-wrap: wrap; }
+.rp-ctl { margin: 0; display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; font-size: 14px; color: var(--text-secondary); }
+.rp-ctl.warn { color: var(--warning); }
+.rp-km summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); min-height: var(--tap); display: flex; align-items: center; }
+.rp-km table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.rp-km th, .rp-km td { padding: 7px 10px; text-align: right; border-top: 1px solid var(--border); white-space: nowrap; }
+.rp-km thead th:first-child { text-align: left; }
+.rp-km thead th { border-top: 0; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.rp-km th[scope="row"] { text-align: left; font-weight: 500; color: var(--text-secondary); }
+.rp-km td i.piece { margin-right: 8px; vertical-align: -1px; }
+.rp-km tr.cur th, .rp-km tr.cur td { background: var(--surface-2); color: var(--text-primary); }
+.routeband { background: var(--glass); border: 1px solid var(--rim); border-radius: var(--r-card); box-shadow: var(--card-shadow);
+             padding: 12px 18px; margin-bottom: 12px; }
+.routeband .wo-head .btn { padding: 0 12px; text-decoration: none; }
+.routeband .rp-grade b { color: var(--g3); font-size: 18px; }
+.routeband .rp-grade.down b, .routeband .rp-grade.g0 b { color: var(--text-primary); }
+@media (max-width: 560px) {
+  .rp-plot { height: 180px; margin-left: 38px; }
+  .rp-plot .ytick { left: -38px; width: 34px; }
+  .rp-xaxis { margin-left: 38px; }
+  .rp-now dd { font-size: 22px; }
+  .rp-km th, .rp-km td { padding: 7px 4px; }
+  .routeband { padding: 10px 14px; }
+}
+@media (forced-colors: active) {
+  .piece { forced-color-adjust: none; }
+  .rp-you { background: CanvasText; }
+}
+.rp-famous { display: flex; flex-direction: column; gap: 12px; }
+.rp-group h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
+.rp-group ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.rp-climb { width: 100%; height: 100%; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px;
+            padding: 10px 12px; text-align: left; white-space: normal; }
+.rp-climb b { font-size: 15px; font-weight: 600; }
+.rp-climb .rp-where { font-size: 12px; color: var(--text-muted); }
+.rp-climb .rp-nums { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.rp-climb.on { border-color: var(--g3); box-shadow: inset 0 0 0 1px var(--g3); }

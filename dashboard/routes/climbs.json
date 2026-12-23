@@ -1,0 +1,11 @@
+{
+  "about": "The famous climbs on the Routes page. Put each GPX file in this folder under its `file` name, then run `pnpm routes` to rebuild src/route/presets.json. The GPX files themselves are not committed (.gitignore): only the elevation profile made from them.",
+  "climbs": [
+    { "file": "serra-do-rio-do-rastro.gpx", "name": "Serra do Rio do Rastro", "from": "Lauro Müller", "place": "Santa Catarina, Brazil", "region": "brazil" },
+    { "file": "serra-do-corvo-branco.gpx", "name": "Serra do Corvo Branco", "from": "Grão-Pará", "place": "Santa Catarina, Brazil", "region": "brazil" },
+    { "file": "pico-do-jaragua.gpx", "name": "Pico do Jaraguá", "from": "Estrada Turística do Jaraguá", "place": "São Paulo, Brazil", "region": "brazil" },
+    { "file": "alpe-d-huez.gpx", "name": "Alpe d’Huez", "from": "Le Bourg-d’Oisans", "place": "France", "region": "world" },
+    { "file": "mont-ventoux.gpx", "name": "Mont Ventoux", "from": "Bédoin", "place": "France", "region": "world" },
+    { "file": "stelvio.gpx", "name": "Passo dello Stelvio", "from": "Prato allo Stelvio", "place": "Italy", "region": "world" }
+  ]
+}
