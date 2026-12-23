@@ -405,7 +405,7 @@ Every pull request runs all of this on GitHub (`.github/workflows/checks.yml`). 
 `dashboard/` and commit the result.
 
 `node scripts/check-versions.mjs` checks that everything is on its latest version: Node on the newest
-LTS line, the lowest Python allowed still supported, pnpm, the npm and Python packages, and the
+LTS line, Python on the newest release line (Python has no LTS), pnpm, the npm and Python packages, and the
 GitHub Actions. It lists what is behind (major, minor or patch) and exits 1 if anything is. It needs
 `pnpm install` in `dashboard/` first. GitHub runs it every Monday and on demand
 (`.github/workflows/versions.yml`), never on pull requests.

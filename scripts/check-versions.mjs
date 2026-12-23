@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks that everything this project runs on is current:
 //   - Node (.nvmrc, package.json engines): an LTS line that is still supported, and the newest LTS
-//   - Python (pyproject requires-python): the lowest allowed version still gets security fixes
+//   - Python (pyproject requires-python, .python-version): the newest release line (Python has no LTS)
 //   - pnpm (package.json packageManager): the latest release
 //   - the dashboard's npm packages (pnpm outdated) and the logger's Python packages (uv tree --outdated)
 //   - the GitHub Actions in .github/workflows
@@ -72,15 +72,23 @@ await check('Node', async () => {
 });
 
 // --- Python -------------------------------------------------------------------------------------
+// Python has no LTS: the newest release line is the one supported longest, so it plays that part.
 await check('Python', async () => {
   const cycles = await getJson('https://endoflife.date/api/python.json');
+  const newest = cycles.filter((c) => c.releaseDate <= today).reduce((a, c) => (cmp(c.cycle, a.cycle) > 0 ? c : a));
   const req = readFileSync(join(root, 'pyproject.toml'), 'utf8').match(/requires-python\s*=\s*"[^\d]*([\d.]+)/)?.[1];
   if (!req) throw new Error('no requires-python in pyproject.toml');
-  const cycle = cycles.find((c) => c.cycle === nums(req).slice(0, 2).join('.'));
-  const newest = cycles.filter((c) => c.releaseDate <= today).reduce((a, c) => (cmp(c.cycle, a.cycle) > 0 ? c : a));
-  if (!cycle) behind.push({ what: 'Python (requires-python)', have: req, want: newest.cycle, note: 'unknown Python version' });
-  else if (cycle.eol <= today) behind.push({ what: 'Python (requires-python)', have: req, want: newest.cycle, note: `end of life since ${cycle.eol}` });
-  else ok.push(`Python >=${req}: still supported until ${cycle.eol} (newest ${newest.latest})`);
+  let pinned = '';
+  try { pinned = readFileSync(join(root, '.python-version'), 'utf8').trim(); } catch {}
+  for (const [what, v] of [['Python (requires-python)', req], ['Python (.python-version)', pinned]]) {
+    if (!v) continue;
+    const line = nums(v).slice(0, 2).join('.');
+    const cycle = cycles.find((c) => c.cycle === line);
+    if (!cycle) behind.push({ what, have: v, want: newest.cycle, note: 'unknown Python version' });
+    else if (cycle.eol <= today) behind.push({ what, have: v, want: newest.cycle, note: `end of life since ${cycle.eol}` });
+    else if (cycle.cycle !== newest.cycle) behind.push({ what, have: v, want: newest.cycle, note: 'a newer Python line is out' });
+    else ok.push(`${what} ${v}: newest line (latest ${cycle.latest}, supported until ${cycle.eol})`);
+  }
 });
 
 // --- pnpm itself --------------------------------------------------------------------------------
