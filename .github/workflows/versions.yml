@@ -1,0 +1,32 @@
+# Weekly (and on demand): is everything on its latest version? Node and Python on supported (LTS)
+# lines, pnpm, the npm and Python packages, and these GitHub Actions. Not run on pull requests, so a
+# new release upstream never blocks a merge. Same check locally: node scripts/check-versions.mjs
+name: Versions
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'                     # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Everything on its latest version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: dashboard/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+        working-directory: dashboard
+      - run: node scripts/check-versions.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
