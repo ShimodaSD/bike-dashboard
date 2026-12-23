@@ -401,3 +401,7 @@ pnpm test:all                 # typecheck + Vitest + Playwright
   demo (`?demo`). `test/unit/web-*.test.ts` cover its packets, trainer control, engine and `.FIT`, which
   must match the logger's byte for byte (`test/fixtures/logger-fit.json`, made with `build_fit()`).
 - `pnpm test:watch` reruns the Vitest tests on save.
+
+Every pull request runs all of this on GitHub (`.github/workflows/checks.yml`). It also rebuilds
+`dashboard/dashboard.html` and fails if the committed file is different: run `pnpm build` in
+`dashboard/` and commit the result.

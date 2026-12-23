@@ -1,0 +1,99 @@
+# Runs every test on each pull request, and checks that dashboard/dashboard.html (committed, the logger
+# serves it) was rebuilt after the last change to dashboard/src. The commands are the ones in the
+# README's Testing section.
+name: Checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  logger:
+    name: Logger tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2      # no moving v10 tag
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest
+
+  dashboard:
+    name: Dashboard types, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: dashboard/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: dashboard/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: dashboard.html is up to date
+        if: ${{ !cancelled() }}               # report it even when a test failed
+        run: |
+          pnpm build
+          if ! git diff --quiet -- dashboard.html; then
+            echo "::error file=dashboard/dashboard.html::dashboard.html doesn't match dashboard/src. Run 'pnpm build' in dashboard/ and commit dashboard.html."
+            exit 1
+          fi
+
+  browser:
+    name: Browser tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: logger, build: build, test: 'test:e2e' }
+          - { name: website, build: 'build:web', test: 'test:e2e:web' }
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: matrix.name == 'logger'
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        if: matrix.name == 'logger'
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: dashboard/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: dashboard/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm ${{ matrix.build }}
+      - run: pnpm ${{ matrix.test }}
+      - name: Keep the screenshots of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-tests-${{ matrix.name }}
+          path: dashboard/test-results
+          if-no-files-found: ignore
+          retention-days: 7
