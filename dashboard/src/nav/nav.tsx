@@ -23,7 +23,7 @@ export function Nav({ page, recording, paused, seconds, onNavigate }: NavProps) 
             <li key={p.route}>
               <a href={p.hash} aria-current={page === p.route ? 'page' : undefined} onClick={onNavigate}>
                 {rec && <span className={'nav-rec' + (paused ? ' paused' : '')} aria-hidden="true" />}
-                {p.label}
+                {p.short ? <><span className="nav-long">{p.label}</span><span className="nav-short" aria-hidden="true">{p.short}</span></> : p.label}
                 {rec && <span className="sr-only">{paused ? ', ride paused' : ', recording'}</span>}
                 {rec && page !== 'live' && <span className="nav-time">{fmtT(seconds)}</span>}
               </a>
