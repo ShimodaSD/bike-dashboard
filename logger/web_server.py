@@ -41,7 +41,8 @@ COACH_PER_HOUR = 20                         # Ask Claude calls: each one is paid
 # Button presses from any screen, done by the engine tab (Engine.handle() in dashboard/src/engine/engine.ts).
 COMMANDS = {"/lap", "/start", "/finish", "/resume", "/pause", "/clear", "/ride/weight", "/workout", "/devices/off",
             "/control", "/control/grade", "/control/power", "/control/sim",
-            "/ftp-test/start", "/ftp-test/cancel", "/ftp-test/delete"}
+            "/ftp-test/start", "/ftp-test/cancel", "/ftp-test/delete",
+            "/climb/run", "/climb/clear"}
 
 
 async def read_body(reader, headers, limit):

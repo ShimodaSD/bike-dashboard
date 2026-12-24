@@ -9,10 +9,11 @@
 //   logger    `link` sends every second to the logger, which writes it to rides/. A reloaded tab gets the
 //             ride back (`seed`) still recording: it waits for the trainer and carries on.
 import type { CoachStatus } from '../types/coach';
-import type { DeviceChoice, DeviceRole, FeedEvents, FtpResult, FtpTestRun, HrState, LiveValues, RideStatus, Sample, SimSettings, Status, TrainerState } from '../types/feed';
+import type { ClimbTimes, DeviceChoice, DeviceRole, FeedEvents, FtpResult, FtpTestRun, HrState, LiveValues, RideStatus, Sample, SimSettings, Status, TrainerState } from '../types/feed';
 import type { Workout } from '../types/workout';
 import type { FeedHandlers } from '../backend/api';
 import { Devices, type DeviceHost } from './bluetooth';
+import { addRun, readRun } from './climb-times';
 import { TrainerControl } from './control';
 import { FtpTests } from './ftp-test';
 import { buildFit, fitName } from './fit';
@@ -36,7 +37,7 @@ export interface EngineLink {
 export interface Seed {
   demo: boolean;
   dir: string;
-  settings: { sim?: Partial<SimSettings>; ftpTests?: FtpResult[]; workout?: Workout | null; devices?: Partial<Record<DeviceRole, DeviceChoice>> };
+  settings: { sim?: Partial<SimSettings>; ftpTests?: FtpResult[]; workout?: Workout | null; climbs?: ClimbTimes[]; devices?: Partial<Record<DeviceRole, DeviceChoice>> };
   ride: RideStatus;
   history: Sample[];
   laps: number[];
@@ -101,6 +102,8 @@ export class Engine implements DeviceHost {
                             () => { this.status.ftp = this.ftp.snapshot(); publish(); });
     this.ftp.test = seed?.test ?? null;
     this.status.ftp = this.ftp.snapshot();
+    const climbs = store.load('climbs');
+    this.status.climbs = Array.isArray(climbs) ? climbs : [];
     this.devices = new Devices(this, store.load('devices'), demo);
     this.status.devices = this.devices.choice;
     if (seed) this.restoreSeed(seed); else this.restoreRide();
@@ -362,6 +365,14 @@ export class Engine implements DeviceHost {
     return true;
   }
 
+  /** Your times on the routes (climb-times.ts): a finished run, or one route cleared. */
+  private setClimbs(climbs: ClimbTimes[]) {
+    if (climbs === this.status.climbs) return;
+    this.status = { ...this.status, climbs };
+    this.store.save('climbs', climbs);
+    this.publishStatus();
+  }
+
   /** The logger is stopping: finish and save the ride, flat road, let go of the trainer. */
   private async shutdown() {
     this.finishRide();
@@ -404,6 +415,8 @@ export class Engine implements DeviceHost {
           this.devices.off(role); return true;
         }
         case '/workout': return this.setWorkout(body);
+        case '/climb/run': this.setClimbs(addRun(this.status.climbs ?? [], readRun(body ?? ''))); return true;
+        case '/climb/clear': this.setClimbs((this.status.climbs ?? []).filter(c => c.id !== q.get('id'))); return true;
         case '/shutdown': return await this.shutdown();
         default: return false;
       }

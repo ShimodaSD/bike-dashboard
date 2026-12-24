@@ -141,6 +141,20 @@ describe('browser engine', () => {
     expect(got.status).toMatchObject({ state: 'demo', connected: true, hr: { state: 'connected' } });
     expect(localStorage.length).toBe(0);                     // the demo saves nothing
   });
+
+  it('keeps your times on a route, once per run, and clears them', async () => {
+    const { e, got } = await connected();
+    const body = JSON.stringify({ id: 'a', name: 'Climb', total: 1000, splits: Array.from({ length: 101 }, (_, i) => i * 3),
+      run: { key: 'k', date: '2026-12-06T11:00:00Z', secs: 300 } });
+    expect(await e.handle('/climb/run', body)).toBe(true);
+    expect(await e.handle('/climb/run', body)).toBe(true);
+    expect(got.status?.climbs).toMatchObject([{ id: 'a', runs: [{ key: 'k', secs: 300 }] }]);
+    expect(await e.handle('/climb/run', '{"id":"a"}')).toBe(false);
+    expect(new Engine(false).status.climbs).toHaveLength(1);              // the next visit
+    expect(new Engine(true).status.climbs).toEqual([]);                   // not in the demo
+    expect(await e.handle('/climb/clear?id=a')).toBe(true);
+    expect(got.status?.climbs).toEqual([]);
+  });
 });
 
 describe('recording details', () => {

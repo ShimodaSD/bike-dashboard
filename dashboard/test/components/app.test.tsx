@@ -10,8 +10,10 @@ import { FakeEventSource, latestStream } from '../fixtures/eventsource';
 import { ride } from '../fixtures/ride';
 import { control, finished, recording, status } from '../fixtures/status';
 import { gpx } from '../fixtures/gpx';
+import { addRun } from '../../src/engine/climb-times';
+import { climbId, routeSplits } from '../../src/route/race';
 import { parseGpx } from '../../src/route/route';
-import type { Status } from '../../src/types/feed';
+import type { ClimbTimes, Status } from '../../src/types/feed';
 
 vi.mock('../../src/charts/charts', () => ({ Charts: () => <div data-testid="charts" /> }));
 // one famous climb on the Routes page (the real list is built from GPX files by scripts/route-presets.mjs)
@@ -858,6 +860,68 @@ describe('Routes page', () => {
     keep();
     await renderApp(recording({ control: control({ enabled: true, state: 'on', mode: 'erg' }) }), ride(Array(60).fill(250)));
     expect(grades()).toEqual([]);
+  });
+
+  // -- racing your best time
+  const START = '2026-03-01T09:00:00.000Z';
+  const racing = (over: Partial<Status> = {}) => { const s = recording(over); return { ...s, ride: { ...s.ride, start: START } }; };
+  const best = (w: number): ClimbTimes => {
+    const r = parseGpx(CLIMB), splits = routeSplits(r, ride(Array(2000).fill(w)), 0, 75, 'virtual')!;
+    return { id: climbId(r, 'virtual'), name: r.name, total: r.total, splits, runs: [{ key: 'old', date: '2026-02-01T10:00:00Z', secs: splits[100] }] };
+  };
+  const runs = () => vi.mocked(fetch).mock.calls.filter(c => c[0] === '/climb/run').map(c => JSON.parse(String(c[1]!.body)));
+
+  it('your best time rides along: how far ahead or behind you are', async () => {
+    keep();
+    await renderApp(racing({ climbs: [best(250)] }), ride(Array(200).fill(300)));
+    const band = screen.getByRole('region', { name: 'Route' });
+    expect(band).toHaveTextContent(/\d+ s ahead of your best/);
+    expect(within(band).getByRole('img', { name: /your best was at [\d.]+ km by now/ })).toBeInTheDocument();
+    const slower = ride(Array(200).fill(200));
+    latestStream().emit('init', { history: slower, laps: [0], status: racing({ climbs: [best(250)] }) });
+    expect(band).toHaveTextContent(/\d+ s behind your best/);
+  });
+
+  it('at the top the run is saved once, and says how it went', async () => {
+    keep();
+    const hist = ride(Array(1500).fill(300)), climbs = [best(250)];
+    await renderApp(racing({ climbs }), hist);
+    expect(runs()).toHaveLength(1);
+    const [run] = runs();
+    expect(run).toMatchObject({ id: climbs[0].id, name: 'Sa Calobra test', run: { key: `${START}@0` } });
+    expect(run.run.secs).toBeLessThan(climbs[0].runs[0].secs);
+    expect(screen.getByRole('region', { name: 'Route' })).toHaveTextContent(/Route complete in \d+:\d\d\. A new best, .+ faster than before\./);
+    // the engine kept it: still measured against the time before
+    latestStream().emit('status', racing({ climbs: addRun(climbs, run) }));
+    expect(screen.getByRole('region', { name: 'Route' })).toHaveTextContent('A new best');
+    expect(runs()).toHaveLength(1);
+  });
+
+  it('a route loaded after Finish waits for the next ride: the finished one is no run on it', async () => {
+    window.location.hash = '#route';
+    const done = finished();
+    const user = await renderApp({ ...done, ride: { ...done.ride, start: START } }, ride(Array(1500).fill(300)));
+    await user.upload(screen.getByLabelText('Import GPX route'), new File([CLIMB], 'climb.gpx'));
+    expect(await screen.findByRole('region', { name: 'Sa Calobra test' })).toHaveTextContent('Starts when you press Start');
+    latestStream().emit('status', racing());                       // Resume ride
+    expect(screen.getByRole('region', { name: 'Sa Calobra test' })).not.toHaveTextContent('Route complete');
+    expect(runs()).toHaveLength(0);
+  });
+
+  it('Your times: the list, and clearing it takes two presses', async () => {
+    window.location.hash = '#route';
+    keep();
+    const b = best(250), user = await renderApp(status({ climbs: [{ ...b, runs: [...b.runs, { key: 'x', date: '2026-01-05T10:00:00Z', secs: b.runs[0].secs + 75 }] }] }));
+    const box = screen.getByRole('region', { name: 'Your times' });
+    const rows = within(box).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Best');
+    expect(rows[1]).toHaveTextContent('+1:15');
+    await user.click(within(box).getByRole('button', { name: 'Clear times' }));
+    expect(posted().some(p => String(p).startsWith('/climb/clear'))).toBe(false);
+    act(() => vi.advanceTimersByTime(600));
+    await user.click(within(box).getByRole('button', { name: 'Press again to clear' }));
+    expect(posted()).toContain(`/climb/clear?id=${b.id}`);
   });
 
   it('before Start the route waits, and nothing is sent', async () => {

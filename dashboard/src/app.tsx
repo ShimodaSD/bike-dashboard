@@ -7,6 +7,7 @@
 //   /control?on=1|0, /control/grade?pct=, /control/power?w=, /control/sim   trainer control (control/climb.tsx)
 //   /ftp-test/start|cancel|delete               guided FTP test and its saved results (ftp/ftp.tsx)
 //   /workout                                    load (JSON body) or remove the workout
+//   /climb/run (JSON body), /climb/clear?id=    your times on a route (route/race-view.tsx)
 //   /quit                                       stop the logger
 //
 // Pop out (mini/mini.tsx): ride time, speed, heart rate and cadence in a small always-on-top window.
@@ -49,6 +50,7 @@ import { TimeInHrZone, TimeInZone } from './review/zones';
 import { Settings, type LiveRate } from './settings/settings';
 import { StatsPage } from './stats/stats-page';
 import { RouteBand, RoutePage, useRouteControl } from './route/route-page';
+import { useRace } from './route/race-view';
 import { routeProgress, type RouteData, type SpeedFrom } from './route/route';
 import { Train } from './train/train';
 import type { FtpResult, RideState, RideStatus } from './types/feed';
@@ -101,14 +103,16 @@ export function App() {
   const rideWo = useRideWorkout(ride, wo);
   // A GPX route (Routes page): it starts with the ride, or where it was loaded or restarted mid-ride
   // (`routeRun`, kept for that ride only). Where the rider is comes from the samples, while rendering.
-  const rideId = `${ride.dir ?? ''}:${ride.n ?? 0}`;
+  const rideId = `${ride.dir ?? ''}:${ride.n ?? 0}:${ride.start ?? ''}`;   // on the website n starts again
   const [gpx, setGpx] = useStored<RouteData | null>('route', null);
   const [routeRun, setRouteRun] = useStored<{ ride: string; from: number } | null>('routeRun', null);
   const [speedFrom, setSpeedFrom] = useStored<SpeedFrom>('routeSpeed', 'virtual');
   const routeFrom = routeRun?.ride === rideId ? routeRun.from : 0;
-  const routeAt = useMemo(() => (gpx && mode !== 'ready' ? routeProgress(gpx, hist, routeFrom, rideKg ?? 75, speedFrom) : null),
-    [version, gpx, mode, routeFrom, rideKg, speedFrom]); // eslint-disable-line react-hooks/exhaustive-deps -- hist grows in place
-  const routeHere = () => setRouteRun(mode === 'recording' ? { ride: rideId, from: hist.length } : null);
+  const routeOn = mode === 'recording' || (mode === 'finished' && routeFrom < hist.length);   // loaded after Finish: it waits for the next ride
+  const routeAt = useMemo(() => (gpx && routeOn ? routeProgress(gpx, hist, routeFrom, rideKg ?? 75, speedFrom) : null),
+    [version, gpx, routeOn, routeFrom, rideKg, speedFrom]); // eslint-disable-line react-hooks/exhaustive-deps -- hist grows in place
+  const race = useRace({ route: gpx, at: routeAt, hist, from: routeFrom, kg: rideKg ?? 75, speedFrom, ride, climbs: status.climbs });
+  const routeHere = () => setRouteRun(mode !== 'ready' ? { ride: rideId, from: hist.length } : null);
   const setRoute = (r: RouteData | null) => { setGpx(r); routeHere(); };
   const [woSound, setWoSound] = useStored('workoutSound', true);
   const [voice, setVoice] = useVoiceSettings();
@@ -271,7 +275,7 @@ export function App() {
         {host?.here && mode === 'recording' && <> <b>Keep this tab open:</b> it is still recording, and the whole ride is saved when the logger is back.</>}</div>}
       {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }} builder={{ ftp, setWo }}
                                  ftpTest={{ ftpStatus, ftp, setFtp, recording: mode === 'recording', startArmed: testArmed, onStart: startTest }} />
-      : page === 'route' ? <RoutePage route={gpx} setRoute={setRoute} at={routeAt} mode={mode} ctl={ctl} kg={rideKg}
+      : page === 'route' ? <RoutePage route={gpx} setRoute={setRoute} at={routeAt} race={race} mode={mode} ctl={ctl} kg={rideKg}
                                      speedFrom={speedFrom} setSpeedFrom={setSpeedFrom} onRestart={routeHere} />
       : page === 'stats' ? <StatsPage ftp={ftp} kg={rideKg} loaded={wo} log={!WEB}
                                      current={hist.length ? { hist, version, ftp, recording: mode === 'recording',
@@ -292,7 +296,7 @@ export function App() {
                  onFtpTest={ftpStatus && online ? startTest : undefined} />
       {ftpStatus && ftpRun && mode !== 'ready' && <FtpTestBand ftpStatus={ftpStatus} hist={hist} mode={mode} ftp={ftp} setFtp={setFtp} />}
       {showCtl && <ClimbBand ctl={ctl} ftp={ftp} follow={woDrives} />}
-      {gpx && <RouteBand route={gpx} at={routeAt} mode={mode} />}
+      {gpx && <RouteBand route={gpx} at={routeAt} race={race} mode={mode} />}
       {activeWo && mode !== 'finished' ? <WorkoutBand wo={activeWo} t={woT} mode={mode} ftp={ftp} sound={beepOn}
                             onRemove={testing ? undefined : () => setWo(null)} paused={paused} {...reading} /> : null}
       {mode === 'finished' && hist.length > 0 && <RideReview hist={hist} st={st} ftp={ftp} workout={rideWo} woStart={0} ftpTest={!!ftpRun}

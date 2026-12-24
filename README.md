@@ -36,6 +36,7 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   src/import/         reading ride files (.fit / .tcx / .gpx / CSV) for a review
   src/stats/          Stats page (#stats): every number of a ride and how precisely it followed its workout
   src/route/          Routes page (#route): a GPX route the trainer follows, its elevation profile and where you are
+                      race.ts, race-view.tsx: your best time as a ghost (kept by engine/climb-times.ts)
   routes/             the famous climbs: drop their GPX files here and run pnpm routes (scripts/route-presets.mjs)
   src/past/           Past rides page (#rides): the training log and every ride, pick one to review
   src/log/            training log: ride load, fitness / fatigue / form, power curve, its chart
@@ -48,7 +49,8 @@ dashboard/            dashboard.html (built, served by the logger) and its React
 tests/                logger tests (pytest); helpers/ has a stand-in for the engine tab and an HTTP client
 workouts/             test workouts: power, heart rate, cadence and speed targets (load them in Settings)
 rides/                your recordings, one folder per run (not committed)
-config/               ftp_tests.json (FTP test results), trainer.json (climb feel), workout.json (loaded workout),
+config/               ftp_tests.json (FTP test results), climb_times.json (your times on routes),
+                      trainer.json (climb feel), workout.json (loaded workout),
                       devices.json (the trainer / HR device used last),
                       training_log.json (ride summaries, rebuilt from rides/ when missing),
                       phone_token (the key in the --phone link),
@@ -288,6 +290,18 @@ a few milliseconds; recording and the charts stay at one sample per second. **Se
 Power number** switches between instant power and a 3 s / 5 s average. **Live updates**
 is instant on a computer and capped at 2 updates a second on a phone or tablet to save
 its battery (change it there).
+
+### Routes: ride a climb and race yourself
+
+**Routes** loads a GPX file with elevation (from Strava, Komoot, RideWithGPS or Garmin Connect). The route starts
+with the ride, and with **Trainer control** on in Climb the trainer follows its grades. Your place on the road comes
+from a virtual speed worked out from your power, your weight and the grade, or from the trainer's own speed.
+
+Reach the end and your time is saved under **Your times** (the 10 fastest per route). From then on your best ride goes
+along as a ghost: a hollow dot on the profile on Live and Routes, and `12 s ahead of your best` or `1:05 behind your
+best` next to the grade. At the top it says how much faster or slower you were. **Start the route again from here**
+starts another run in the same ride. Pauses don't count, and times with the virtual speed and with the trainer's speed
+are kept apart. They are in `config/climb_times.json` (on the website, in that browser).
 
 ### Spoken cues
 

@@ -112,6 +112,20 @@ export interface FtpStatus {
   factor: number;                    // 0.95
 }
 
+// Your times on a route (engine/climb-times.ts, route/race.ts).
+export interface ClimbRun {
+  key: string;                       // the ride's start and the second the route began: one run, saved once
+  date: string;                      // when the top was reached, ISO
+  secs: number;
+}
+export interface ClimbTimes {
+  id: string;                        // the road's shape and where the speed comes from
+  name: string;
+  total: number;                     // m
+  runs: ClimbRun[];                  // fastest first
+  splits: number[];                  // the best run: seconds at 0 %, 1 % … 100 % of the way
+}
+
 export interface Status {
   state: TrainerState;
   connected: boolean;
@@ -121,6 +135,7 @@ export interface Status {
   devices?: Record<DeviceRole, DeviceChoice>;
   control?: ControlStatus;
   ftp?: FtpStatus;
+  climbs?: ClimbTimes[];             // the last ridden route first
   coach?: CoachStatus;               // logger/coach.py: Ask Claude on the Ride review
   workout?: Workout | null;          // the loaded workout, the same on every screen (logger)
 }
