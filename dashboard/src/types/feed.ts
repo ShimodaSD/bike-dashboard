@@ -1,5 +1,5 @@
-// What logger/thinkrider_logger.py sends on GET /events (Server-Sent Events).
-// Keep in step with Live.now(), Live.tick(), Live.status, Devices and ControlBase.snapshot().
+// The live feed: what the engine (engine/engine.ts) sends to the pages, and through the logger
+// (logger/hub.py) to a phone or a second tab. The logger reads `ride`, `ftp.test`, `workout` and the samples.
 import type { Workout } from './workout';
 import type { CoachStatus } from './coach';
 
@@ -29,7 +29,6 @@ export type TrainerState = 'starting' | 'searching' | 'connected' | 'demo' | 're
 export type HrState = 'off' | 'searching' | 'connected' | 'reconnecting';
 export type RideState = 'ready' | 'recording' | 'finished';
 export type DeviceRole = 'trainer' | 'hr';
-export type DeviceKind = DeviceRole | 'other';
 
 export interface HrStatus {
   state: HrState;
@@ -38,11 +37,14 @@ export interface HrStatus {
 
 export interface RideStatus {
   state: RideState;
-  n: number;                         // ride number since the logger started
+  n: number;                         // ride number in this run
   fit: string | null;                // the finished ride's .FIT file name
   paused?: boolean;                  // Pause pressed: the timer stops, nothing is recorded
-  dir: string;                       // ride folder name
-  kg?: number | null;                // rider weight saved with this ride (sent with Start)
+  dir: string;                       // ride folder name (logger)
+  start?: string | null;             // when Start was pressed, ISO: names the .FIT
+  saved?: boolean;                   // logger: is the finished ride's .FIT on disk yet?
+  kg?: number | null;                // rider weight and FTP saved with this ride (sent with Start)
+  ftp?: number | null;
 }
 
 // Device panel: what each role connects to.
@@ -52,27 +54,14 @@ export interface DeviceChoice {
   name?: string | null;
 }
 
-export interface FoundDevice {
-  address: string;
-  name: string | null;
-  rssi: number | null;
-  kind: DeviceKind;
-}
-
-export interface ScanStatus {
-  state: 'scanning' | 'done' | 'error' | null;
-  found: FoundDevice[];
-  error?: string;
-}
-
-// Climb feel (logger/trainer_control.py SIM_DEFAULTS), saved by the logger.
+// Climb feel (engine/control.ts SIM_DEFAULTS).
 export interface SimSettings {
   difficulty: number;                // % of the grade sent to the trainer
   crr: number;                       // rolling resistance
   cw: number;                        // wind resistance coefficient, kg/m
 }
 
-// Trainer control (logger/trainer_control.py)
+// Trainer control (engine/control.ts)
 export type ControlState = 'off' | 'connecting' | 'on' | 'waiting' | 'lost' | 'error' | 'unsupported';
 export interface ControlStatus {
   enabled: boolean;
@@ -87,7 +76,7 @@ export interface ControlStatus {
   power_range: [number, number];
 }
 
-// FTP test (logger/ftp_test.py). Steps: lo / hi = power target as a fraction of FTP, null = no target.
+// FTP test (engine/ftp-test.ts). Steps: lo / hi = power target as a fraction of FTP, null = no target.
 export interface FtpStep {
   name: string;
   dur: number;                       // s
@@ -118,7 +107,7 @@ export interface FtpTestRun {
 
 export interface FtpStatus {
   test: FtpTestRun | null;
-  results: FtpResult[];              // newest first, kept in config/ftp_tests.json
+  results: FtpResult[];              // newest first
   protocol: FtpStep[];
   factor: number;                    // 0.95
 }
@@ -130,11 +119,10 @@ export interface Status {
   hr: HrStatus;
   ride: RideStatus;
   devices?: Record<DeviceRole, DeviceChoice>;
-  scan?: ScanStatus;
   control?: ControlStatus;
   ftp?: FtpStatus;
   coach?: CoachStatus;               // logger/coach.py: Ask Claude on the Ride review
-  workout?: Workout | null;          // logger/workout_store.py: the loaded workout, the same in every browser
+  workout?: Workout | null;          // the loaded workout, the same on every screen (logger)
 }
 
 

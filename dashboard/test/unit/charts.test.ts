@@ -1,6 +1,7 @@
 // The ride timeline's time window: what part of the ride and the workout the charts show.
 import { describe, expect, it } from 'vitest';
 import { xRange } from '../../src/charts/charts';
+import { clampZoom } from '../../src/charts/plot';
 
 describe('chart window', () => {
   it('no workout: the whole ride, then the last window', () => {
@@ -23,5 +24,15 @@ describe('chart window', () => {
 
   it('whole ride with a workout: the whole plan', () => {
     expect(xRange(100, 0, 1800)).toEqual([0, 1800]);
+  });
+});
+
+describe('zoom', () => {
+  it('stays inside the ride, no closer than 30 s; as wide as the ride is no zoom', () => {
+    expect(clampZoom(100, 200, [0, 600])).toEqual([100, 200]);
+    expect(clampZoom(-50, 50, [0, 600])).toEqual([0, 100]);
+    expect(clampZoom(550, 650, [0, 600])).toEqual([500, 600]);
+    expect(clampZoom(100, 105, [0, 600])).toEqual([100, 130]);
+    expect(clampZoom(-10, 700, [0, 600])).toBeNull();
   });
 });

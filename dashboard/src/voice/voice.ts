@@ -21,6 +21,7 @@ export interface VoiceInput {
 
 export function useVoiceCues(v: VoiceInput) {
   const prev = useRef<Frame | null>(null);
+  const wasOn = useRef(true);
   const clock = useRef<BeepClock>({ offSince: null, lastBeep: 0 });
   const { cfg, ftp, mode, paused, hist, laps, wo, woT, at, avgP, avgHr, reading, ftpTest } = v;
 
@@ -42,8 +43,7 @@ export function useVoiceCues(v: VoiceInput) {
     }
     say(cuesBetween(prev.current, frame, cfg, ftp, off), { voice: cfg.voice, rate: cfg.rate });
     prev.current = frame;
+    if (wasOn.current && !cfg.on) stopSpeaking();        // turned off mid-sentence
+    wasOn.current = cfg.on;
   });
-
-  // turned off mid-sentence: stop talking
-  useEffect(() => { if (!cfg.on) stopSpeaking(); }, [cfg.on]);
 }

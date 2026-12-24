@@ -1,12 +1,14 @@
-// Live feed from the logger (Server-Sent Events), or from this tab's browser engine in the website build
-// (backend/api.ts), as an external store read with useSyncExternalStore.
+// The live feed (backend/api.ts: from the engine in this tab, or through the logger), as an external store read with useSyncExternalStore.
 // The feed opens with the first subscriber and closes with the last; changing the rate
 // reopens it. The ride history can be hours long, so it is one array that grows in place and
 // `version` bumps on each change (components that need it memoize on `version`).
 import { useCallback, useSyncExternalStore } from 'react';
 import type { LiveValues, Sample, Status } from '../types/feed';
 import { openFeed } from '../backend/api';
+import { keepRideWorkout } from './ride-workout';
 
+// Instant numbers older than this are ignored (trainer stopped sending).
+export const FRESH_MS = 2500;
 const RECENT_MS = 6000;                  // instant numbers kept for 3 s / 5 s power
 
 // The latest `live` packet, stamped with when it arrived here.
@@ -41,6 +43,7 @@ function createFeed() {
         set({ now: { ...v, at } });
       },
       init: d => {
+        keepRideWorkout(d.status);
         hist.length = 0; hist.push(...d.history);
         set({ laps: d.laps, status: d.status, online: true, version: snap.version + 1 });
       },
@@ -50,7 +53,7 @@ function createFeed() {
       },
       preview: p => set({ preview: p }),
       laps: laps => set({ laps, version: snap.version + 1 }),
-      status: status => set({ status }),
+      status: status => { keepRideWorkout(status); set({ status }); },
       error: () => { if (snap.online) set({ online: false }); },
     });
   }

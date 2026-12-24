@@ -60,7 +60,7 @@ def best_powers(pw, secs=BEST_S):
 
 def normalized_power(pw):
     """4th-power mean of the 30 s rolling average, full windows only: the same rule as the .FIT
-    (thinkrider_logger._summary) and the dashboard's stats()."""
+    (dashboard/src/engine/fit.ts) and the dashboard's stats()."""
     roll = [sum(pw[i - 29:i + 1]) / 30 for i in range(29, len(pw))]
     return (sum(x ** 4 for x in roll) / len(roll)) ** 0.25 if roll else None
 

@@ -1,52 +1,52 @@
-"""The logger's web server: ride buttons, downloads, the event stream, and refusing other websites."""
+"""The logger's web server: the page, buttons for the engine tab, its pushes, the event stream, and
+refusing other websites and devices without the key."""
 import asyncio
-import csv
 import gzip
 import json
+import time
 import zlib
 
 import pytest
 
-import thinkrider_logger as tl
-from helpers.fit import USER_PROFILE, messages
+import web_access
+import web_server
+from helpers.engine import FIT, Engine, new_hub, sample
 from helpers.http import next_event, open_events, request, serve
 
 
-class StubControl:
-    def __init__(self):
-        self.calls = []
+class Tab(Engine):
+    """The engine tab, answering every command with `answer`."""
 
-    def set_enabled(self, on):
-        self.calls.append(("on", on))
+    def __init__(self, hub, answer=True):
+        super().__init__(hub)
+        self.answer, self.asked = answer, []
+        put = self.client.queue.put_nowait
 
-    def set_grade(self, pct):
-        self.calls.append(("grade", pct))
-
-    def set_power(self, w):
-        self.calls.append(("power", w))
-
-    def set_sim(self, **kw):
-        self.calls.append(("sim", kw))
-
-    def to_flat(self, why):
-        pass
-
-    def current_grade(self):
-        return None
+        def on_event(msg):
+            if msg.startswith(b"event: command"):
+                cmd = json.loads(msg.split(b"data: ", 1)[1])
+                self.asked.append((cmd["path"], cmd["body"]))
+                hub.push([["reply", {"id": cmd["id"], "ok": self.answer}]])
+            else:
+                put(msg)
+        self.client.queue.put_nowait = on_event
 
 
 @pytest.fixture
-def live(tmp_path):
-    lv = tl.Live(str(tmp_path))
-    lv.status["connected"] = True
-    lv.control = StubControl()
-    yield lv
-    lv.close()
+def hub(tmp_path):
+    h = new_hub(tmp_path)
+    yield h
+    h.files.close()
 
 
-def run(live, steps):
+@pytest.fixture
+def tab(hub):
+    return Tab(hub)
+
+
+def run(hub, steps):
     async def go():
-        async with serve(live) as port:
+        async with serve(hub) as port:
             return await steps(port)
     return asyncio.run(go())
 
@@ -56,155 +56,158 @@ class TestOriginProtection:
     drive the trainer). The server must only accept POSTs from its own page."""
 
     @pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://127.0.0.1:1"])
-    def test_other_sites_are_refused(self, live, origin):
+    def test_other_sites_are_refused(self, hub, tab, origin):
         async def steps(port):
-            for path in ("/start", "/finish", "/quit", "/clear", "/control?on=1", "/devices/scan"):
+            for path in ("/start", "/finish", "/quit", "/clear", "/control?on=1", "/devices/off?role=hr"):
                 code, _, _ = await request(port, "POST", path, {"Origin": origin})
                 assert code == 403, path
-        live.quit = lambda: pytest.fail("quit ran")
-        run(live, steps)
-        assert live.status["ride"]["state"] == "ready"
-        assert live.control.calls == []
+        hub.quit = lambda: pytest.fail("quit ran")
+        run(hub, steps)
+        assert tab.asked == []
 
-    def test_own_page_and_non_browser_clients_are_accepted(self, live):
+    def test_own_page_and_non_browser_clients_are_accepted(self, hub, tab):
         async def steps(port):
             code, _, _ = await request(port, "POST", "/start", {"Origin": f"http://127.0.0.1:{port}"})
             assert code == 200
             code, _, _ = await request(port, "POST", "/lap")             # curl: no Origin
             assert code == 200
-        run(live, steps)
-        assert live.recording
+        run(hub, steps)
+        assert [p for p, _ in tab.asked] == ["/start", "/lap"]
 
-    def test_dns_rebinding_is_refused(self, live):
+    def test_dns_rebinding_is_refused(self, hub, tab):
         """evil.example resolving to 127.0.0.1: Origin and Host match, but it isn't our page."""
         async def steps(port):
             host = f"evil.example:{port}"
             code, _, _ = await request(port, "POST", "/start", {"Host": host, "Origin": f"http://{host}"})
             assert code == 403
-        run(live, steps)
-        assert not live.recording
+        run(hub, steps)
+        assert tab.asked == []
 
     @pytest.mark.parametrize("host", ["localhost", "192.168.1.20", "mac-mini.local", "[::1]"])
-    def test_phone_on_the_wifi_is_accepted(self, live, host):
+    def test_phone_on_the_wifi_is_accepted(self, hub, tab, host):
         async def steps(port):
             h = f"{host}:{port}"
             code, _, _ = await request(port, "POST", "/start", {"Host": h, "Origin": f"http://{h}"})
             assert code == 200
-        run(live, steps)
+        run(hub, steps)
 
-    def test_get_page_works_from_anywhere(self, live):
+    def test_get_page_works_from_anywhere(self, hub, tab):
         async def steps(port):
             code, hdr, body = await request(port, "GET", "/", {"Origin": "https://evil.example"})
             assert code == 200 and hdr["content-type"].startswith("text/html")
             assert b'<div id="root">' in body
-        run(live, steps)
+        run(hub, steps)
 
 
-class TestRideEndpoints:
-    def test_start_lap_finish_download_resume(self, live):
+class TestButtons:
+    """A press on a phone or a second tab goes to the engine tab, query and body included."""
+
+    def test_passed_on_with_the_answer(self, hub, tab):
         async def steps(port):
-            assert (await request(port, "POST", "/resume"))[0] == 409   # nothing yet
-            code, _, body = await request(port, "GET", "/ride.fit")
-            assert code == 409 and body == b"no ride recorded yet"
-            await request(port, "POST", "/start")
-            for _ in range(3):
-                live.tick()
-            await request(port, "POST", "/lap")
-            live.tick()
-            code, hdr, body = await request(port, "GET", "/ride.fit")     # ride so far
-            assert code == 200 and body[8:12] == b".FIT"
-            assert hdr["content-disposition"].startswith('attachment; filename="ride_')
-            await request(port, "POST", "/finish")
-            code, hdr, saved = await request(port, "GET", "/ride.fit")    # the saved file
-            assert saved == open(live.fit_path, "rb").read()
-            assert (await request(port, "POST", "/resume"))[0] == 200
-            await request(port, "POST", "/clear")
-        run(live, steps)
-        assert live.laps == [0] and live.history == []
-
-    def test_weight_goes_with_the_ride(self, live):
-        """?kg= on Start is saved with the ride: status, every CSV row, the .FIT user profile."""
-        async def steps(port):
-            assert (await request(port, "POST", "/ride/weight?kg=70"))[0] == 409   # not recording
-            await request(port, "POST", "/start?kg=72.46")
-            assert live.status["ride"]["kg"] == 72.5
-            live.tick()
-            assert (await request(port, "POST", "/ride/weight?kg=71"))[0] == 200   # changed mid-ride
-            live.tick()
-            await request(port, "POST", "/finish")
-            assert live.status["ride"]["kg"] == 71
-            with open(live.sess_path, newline="") as fh:
-                assert [r["weight_kg"] for r in csv.DictReader(fh)] == ["72.5", "71.0"]
-            (prof,) = messages(open(live.fit_path, "rb").read(), USER_PROFILE)
-            assert prof[4] == 710                                   # 0.1 kg units
-            await request(port, "POST", "/clear")
-            assert live.status["ride"]["kg"] is None
-            for bad in ("", "abc", "nan", "5", "900"):              # missing or implausible: no weight
-                await request(port, "POST", f"/start?kg={bad}")
-                assert live.status["ride"]["kg"] is None, bad
-                await request(port, "POST", "/clear")
-        run(live, steps)
-
-    def test_pause_and_continue(self, live):
-        async def steps(port):
-            assert (await request(port, "POST", "/pause?on=1"))[0] == 409   # not recording
-            await request(port, "POST", "/start")
-            live.tick()
-            assert (await request(port, "POST", "/pause?on=1"))[0] == 200
-            live.tick()
-            assert len(live.history) == 1 and live.status["ride"]["paused"]
-            assert (await request(port, "POST", "/pause?on=0"))[0] == 200
-            live.tick()
-            assert len(live.history) == 2 and not live.status["ride"]["paused"]
-        run(live, steps)
-
-    def test_unknown_and_wrong_method(self, live):
-        async def steps(port):
-            assert (await request(port, "GET", "/start"))[0] == 404
-            assert (await request(port, "GET", "/nope"))[0] == 404
-            assert (await request(port, "POST", "/quit"))[0] == 404     # no quit handler set
-        run(live, steps)
-        assert not live.recording
-
-
-class TestControlEndpoint:
-    def test_valid_commands(self, live):
-        async def steps(port):
-            for path in ("/control?on=1", "/control/grade?pct=6.5", "/control/power?w=210", "/control?on=0",
-                         "/control/sim?difficulty=50", "/control/sim?crr=0.005&cw=0.4"):
+            for path in ("/start?kg=72.5&ftp=250", "/lap", "/pause?on=1", "/control/grade?pct=6.5", "/devices/off?role=hr",
+                         "/ftp-test/delete?id=a", "/finish", "/resume", "/clear"):
                 assert (await request(port, "POST", path))[0] == 200, path
-        run(live, steps)
-        assert live.control.calls == [("on", True), ("grade", 6.5), ("power", 210.0), ("on", False),
-                                      ("sim", {"difficulty": 50.0}), ("sim", {"crr": 0.005, "cw": 0.4})]
+                assert tab.asked[-1][0] == path
+            tab.answer = False
+            assert (await request(port, "POST", "/resume"))[0] == 409
+        run(hub, steps)
 
-    @pytest.mark.parametrize("path", ["/control", "/control?on=yes", "/control/grade", "/control/grade?pct=steep",
-                                      "/control/grade?pct=nan", "/control/grade?pct=inf",
-                                      "/control/power?w=-inf", "/control/power?w=NaN", "/control/other",
-                                      "/control/sim", "/control/sim?difficulty=nan", "/control/sim?weight=80",
-                                      "/control/sim?difficulty=50&grade=3"])
-    def test_bad_commands(self, live, path):
+    def test_nobody_runs_the_ride(self, hub):
         async def steps(port):
-            assert (await request(port, "POST", path))[0] == 400
-        run(live, steps)
-        assert live.control.calls == []
+            code, _, body = await request(port, "POST", "/start")
+            assert code == 503 and b"no dashboard" in body
+        run(hub, steps)
 
+    def test_workout_is_checked_first(self, hub, tab):
+        wo = {"name": "W", "segs": [{"dur": 60, "lo": 1, "hi": 1, "extra": 1}]}
 
-class TestDevicesEndpoint:
-    def test_bad_requests(self, live):
-        live.devices = object()
         async def steps(port):
-            for path in ("/devices/use?role=trainer", "/devices/use?role=kettle&address=A",
-                         "/devices/use?role=hr&address=" + "A" * 201, "/devices/explode?role=hr"):
-                assert (await request(port, "POST", path))[0] == 400, path
-        run(live, steps)
+            assert (await request(port, "POST", "/workout", body=json.dumps(wo).encode()))[0] == 200
+            sent = json.loads(tab.asked[-1][1])
+            assert sent["total"] == 60 and "extra" not in sent["segs"][0]
+            assert (await request(port, "POST", "/workout"))[0] == 200 and tab.asked[-1] == ("/workout", "")
+            for bad in (b"not json", b"[]", b'{"segs": []}'):
+                assert (await request(port, "POST", "/workout", body=bad))[0] == 400
+        run(hub, steps)
+        assert len(tab.asked) == 2
+
+    def test_unknown_and_wrong_method(self, hub, tab):
+        async def steps(port):
+            for method, path in (("GET", "/start"), ("GET", "/nope"), ("POST", "/shutdown"), ("POST", "/control/other"),
+                                 ("GET", "/engine/push?id=tab1"), ("POST", "/quit")):      # no quit handler set
+                assert (await request(port, method, path))[0] == 404, path
+        run(hub, steps)
+        assert tab.asked == []
+
+
+class TestEngineTab:
+    def test_push_and_fit_land_on_disk(self, hub, tab):
+        tab.start_ride()
+        name = "ride_20260301_090000.fit"
+
+        async def steps(port):
+            async def post(path, data):
+                return (await request(port, "POST", path, body=data if isinstance(data, bytes) else json.dumps(data).encode()))[0]
+            assert await post("/engine/push?id=tab1", [["sample", sample(0)], ["sample", sample(1)]]) == 200
+            assert (await request(port, "GET", "/ride.fit"))[0] == 409                      # not finished
+            assert await post("/engine/push?id=tab1", [["sample", sample(9)]]) == 409      # a gap
+            for bad in (b"not json", b"{}", b'[["sample", {}]]', b'[["status", {}]]', b'[["save", {"key": "x", "value": 1}]]'):
+                assert await post("/engine/push?id=tab1", bad) == 400, bad
+            ride = {**tab.status["ride"], "state": "finished", "fit": name}
+            assert await post("/engine/push?id=tab1", [["status", {**tab.status, "ride": ride}]]) == 200
+            assert await post(f"/engine/fit?id=tab1&name={name}", FIT) == 200
+            assert await post("/engine/fit?id=tab1&name=../../x.fit", FIT) == 400
+            code, hdr, body = await request(port, "GET", "/ride.fit")
+            assert code == 200 and body == FIT and hdr["content-disposition"] == f'attachment; filename="{name}"'
+        run(hub, steps)
+        assert len(hub.history) == 2
+
+    def test_only_the_engine_tab_on_this_computer(self, hub, tab, monkeypatch):
+        async def steps(port):
+            for path in ("/engine/push", "/engine/push?id=other", "/engine/fit?id=other&name=x"):
+                assert (await request(port, "POST", path, body=b"[]"))[0] == 403, path
+            assert (await request(port, "POST", "/engine/push?id=tab1", {"Origin": "https://evil.example"}, b"[]"))[0] == 403
+            assert (await request(port, "POST", "/engine/claim?id=other"))[0] == 409
+            monkeypatch.setattr(web_server, "peer_is_loopback", lambda _w: False)          # a phone that guessed the id
+            assert (await request(port, "POST", "/engine/push?id=tab1", body=b"[]"))[0] == 403
+            assert (await request(port, "POST", "/engine/claim?id=tab1"))[0] == 409
+        run(hub, steps)
+
+    @pytest.mark.parametrize("query,local,demo,runs", [
+        ("?id=a&engine=1&bt=1", True, False, True), ("?id=a&engine=1&bt=0", True, False, False),   # Safari
+        ("?id=a&engine=1&bt=0", True, True, True), ("?id=a&engine=1&bt=1", False, False, False),   # demo; phone
+        ("?engine=1&bt=1", True, False, False), ("", True, False, False)])
+    def test_who_may_run_the_ride(self, hub, monkeypatch, query, local, demo, runs):
+        hub.demo = demo
+        monkeypatch.setattr(web_server, "peer_is_loopback", lambda _w: local)
+
+        async def steps(port):
+            r, w = await open_events(port, query)
+            name, data = await next_event(r)
+            assert name == "engine" and json.loads(data)["owner"] is runs
+            w.close()
+            await asyncio.sleep(0.05)
+            assert hub.owner is None and hub.clients == []           # closed: noticed at once
+        run(hub, steps)
+
+    def test_disk_trouble_is_not_a_success(self, hub, tab, monkeypatch):
+        tab.start_ride()
+
+        def full(*_):
+            raise OSError("No space left on device")
+        monkeypatch.setattr(hub.files, "sync", full)
+
+        async def steps(port):
+            assert (await request(port, "POST", "/engine/push?id=tab1", body=json.dumps([["sample", sample(0)]]).encode()))[0] == 507
+        run(hub, steps)
 
 
 class TestGzip:
-    def test_page_and_json_are_gzipped_for_browsers_that_ask(self, live, tmp_path, monkeypatch):
+    def test_page_and_json_are_gzipped_for_browsers_that_ask(self, hub, tmp_path, monkeypatch):
         page = tmp_path / "dashboard.html"
         page.write_bytes(b"<!DOCTYPE html>" + b"<p>ride</p>" * 500)
-        monkeypatch.setattr(tl, "HTML_PATH", str(page))
-        monkeypatch.setattr(tl, "_page", {"key": None})          # its own cache, dropped after
+        monkeypatch.setattr(web_server, "HTML_PATH", str(page))
+        monkeypatch.setattr(web_server, "_page", {"key": None})          # its own cache, dropped after
 
         async def steps(port):
             code, h, body = await request(port, "GET", "/", {"Accept-Encoding": "gzip, deflate, br"})
@@ -217,9 +220,9 @@ class TestGzip:
             assert b"rebuilt" in gzip.decompress(body)
             _, h, _ = await request(port, "GET", "/nope", {"Accept-Encoding": "gzip"})
             assert "content-encoding" not in h                               # tiny answers stay plain
-        run(live, steps)
+        run(hub, steps)
 
-    def test_event_stream_is_one_gzip_stream_flushed_per_event(self, live):
+    def test_event_stream_is_one_gzip_stream_flushed_per_event(self, hub):
         async def steps(port):
             reader, writer = await asyncio.open_connection("127.0.0.1", port)
             writer.write(f"GET /events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept-Encoding: gzip\r\n\r\n".encode())
@@ -229,56 +232,39 @@ class TestGzip:
             text = ""
             while "event: init" not in text:
                 text += d.decompress(await asyncio.wait_for(reader.read(65536), 2)).decode()
-            live.update({"power_w": 222})
+            hub.broadcast("live", {"power_w": 222})
             while '"power_w": 222' not in text:                              # arrives without waiting for more
                 text += d.decompress(await asyncio.wait_for(reader.read(65536), 2)).decode()
             writer.close()
-        run(live, steps)
+        run(hub, steps)
 
 
 class TestEventStream:
-    def test_init_then_live_updates(self, live):
+    def test_ride_so_far_then_updates(self, hub, tab):
+        tab.start_ride()
+        tab.seconds(2)
+
         async def steps(port):
             r, w = await open_events(port)
+            assert (await next_event(r))[0] == "engine"
             name, data = await next_event(r)
-            assert name == "init" and json.loads(data)["status"]["connected"] is True
-            await asyncio.sleep(0.05)
-            live.update({"power_w": 222, "cadence_rpm": 91})
+            assert name == "init" and len(json.loads(data)["history"]) == 2
+            tab.seconds(1)
             name, data = await next_event(r)
-            assert name == "live" and json.loads(data)["power_w"] == 222
-            live.start_ride()
-            assert (await next_event(r))[0] == "init"                  # Start resets the page
-            live.tick()
-            name, data = await next_event(r)
-            while name == "live":
-                name, data = await next_event(r)
-            assert name == "sample" and json.loads(data)["t"] == 0
+            assert name == "sample" and json.loads(data)["t"] == 2
             w.close()
-            for _ in range(3):                                         # a closed tab is dropped on
-                live.broadcast("status", {})                           # the next write that fails
-                await asyncio.sleep(0.05)
-            assert live.clients == set()
-        run(live, steps)
+            await asyncio.sleep(0.05)
+            assert hub.clients == [tab.client]
+        run(hub, steps)
 
-    def test_phone_rate_is_capped(self, live):
+    @pytest.mark.parametrize("query,gap", [("?live=2", 0.5), ("?live=fast", 0), ("", 0)])
+    def test_phone_rate(self, hub, query, gap):
         async def steps(port):
-            r, w = await open_events(port, "?live=2")
+            r, w = await open_events(port, query)
             await next_event(r)
-            await asyncio.sleep(0.05)
-            (q,) = live.clients
-            assert q.live_gap == 0.5
+            assert hub.clients[0].gap == gap
             w.close()
-        run(live, steps)
-
-    def test_bad_rate_falls_back_to_unlimited(self, live):
-        async def steps(port):
-            r, w = await open_events(port, "?live=fast")
-            await next_event(r)
-            await asyncio.sleep(0.05)
-            (q,) = live.clients
-            assert q.live_gap == 0
-            w.close()
-        run(live, steps)
+        run(hub, steps)
 
 
 class TestReadsNeedThisComputersName:
@@ -286,36 +272,36 @@ class TestReadsNeedThisComputersName:
     logger, so it could read the ride, the training log and Garmin data. Reads are refused too."""
 
     @pytest.mark.parametrize("path", ["/events", "/ride.fit", "/log", "/garmin/rides", "/"])
-    def test_foreign_host_cannot_read(self, live, path):
+    def test_foreign_host_cannot_read(self, hub, path):
         async def steps(port):
             code, _, body = await request(port, "GET", path, {"Host": f"evil.example:{port}"})
             assert code == 403 and body == b"", path
-        run(live, steps)
+        run(hub, steps)
 
 
 TOKEN = "k" * 24
 
 
 @pytest.fixture
-def phone(live, monkeypatch):
+def phone(hub, tab, monkeypatch):
     """--phone: the request comes from another device on the Wi-Fi."""
-    live.token = TOKEN
-    monkeypatch.setattr(tl, "peer_is_loopback", lambda _w: False)
-    return live
+    hub.token = TOKEN
+    monkeypatch.setattr(web_server, "peer_is_loopback", lambda _w: False)
+    return hub
 
 
 class TestPhoneKey:
-    def test_other_devices_need_the_key(self, phone):
+    def test_other_devices_need_the_key(self, phone, tab):
         phone.quit = lambda: pytest.fail("quit ran")
         async def steps(port):
-            for method, path in (("GET", "/"), ("GET", "/events"), ("GET", "/log"),
+            for method, path in (("GET", "/"), ("GET", "/events"), ("GET", "/log"), ("POST", "/engine/push?id=tab1"),
                                  ("POST", "/quit"), ("POST", "/control/power?w=1000"),
                                  ("POST", f"/start?k={'x' * 24}")):
                 assert (await request(port, method, path))[0] == 401, path
         run(phone, steps)
-        assert phone.control.calls == [] and not phone.recording
+        assert tab.asked == []
 
-    def test_link_sets_the_cookie_and_drops_the_key_from_the_address(self, phone):
+    def test_link_sets_the_cookie_and_drops_the_key_from_the_address(self, phone, tab):
         async def steps(port):
             code, hdr, _ = await request(port, "GET", f"/?k={TOKEN}")
             assert code == 303 and hdr["location"] == "/"
@@ -326,30 +312,30 @@ class TestPhoneKey:
             assert (await request(port, "POST", "/start", jar))[0] == 200
             assert (await request(port, "POST", "/lap", {"Cookie": "x2max_k=wrong"}))[0] == 401
         run(phone, steps)
-        assert phone.recording
+        assert tab.asked == [("/start", "")]
 
-    def test_this_computer_needs_no_key(self, live):
-        live.token = TOKEN                                   # real peer check: the test connects from 127.0.0.1
+    def test_this_computer_needs_no_key(self, hub, tab):
+        hub.token = TOKEN                                   # real peer check: the test connects from 127.0.0.1
         async def steps(port):
             assert (await request(port, "POST", "/start"))[0] == 200
-        run(live, steps)
+        run(hub, steps)
 
     def test_key_is_kept_between_starts_and_private(self, tmp_path):
         path = tmp_path / "config" / "phone_token"
-        tok = tl.phone_token(str(path))
-        assert len(tok) >= 16 and tl.phone_token(str(path)) == tok
+        tok = web_access.phone_token(str(path))
+        assert len(tok) >= 16 and web_access.phone_token(str(path)) == tok
         assert path.stat().st_mode & 0o077 == 0
 
 
 class TestLimits:
-    def test_too_many_headers(self, live):
+    def test_too_many_headers(self, hub):
         async def steps(port):
-            hdrs = {f"X-Junk-{i}": "1" for i in range(tl.MAX_HEADERS + 5)}
+            hdrs = {f"X-Junk-{i}": "1" for i in range(web_server.MAX_HEADERS + 5)}
             assert (await request(port, "GET", "/log", hdrs))[0] == 431
-        run(live, steps)
+        run(hub, steps)
 
-    def test_too_many_event_streams(self, live, monkeypatch):
-        monkeypatch.setattr(tl, "MAX_CLIENTS", 2)
+    def test_too_many_event_streams(self, hub, monkeypatch):
+        monkeypatch.setattr(web_server, "MAX_CLIENTS", 2)
         async def steps(port):
             open_ = [await open_events(port) for _ in range(2)]
             await asyncio.sleep(0.05)
@@ -357,15 +343,15 @@ class TestLimits:
             for _, w in open_:
                 w.close()
             return code
-        assert run(live, steps) == 503
+        assert run(hub, steps) == 503
 
-    def test_ask_claude_is_rate_limited(self, live, monkeypatch):
+    def test_ask_claude_is_rate_limited(self, hub, monkeypatch):
         class SlowCoach:
             def evaluate(self, payload):
                 import time as t
                 t.sleep(0.3)
                 return {"review": {}}
-        live.coach = SlowCoach()
+        hub.coach = SlowCoach()
         body = json.dumps({"ride": {}}).encode()
         async def steps(port):
             first = asyncio.create_task(request(port, "POST", "/coach", body=body))
@@ -373,7 +359,7 @@ class TestLimits:
             busy = await request(port, "POST", "/coach", body=body)
             assert (await first)[0] == 200
             assert busy[0] == 429 and b"already" in busy[2]
-            live.coach_calls = [tl.time.monotonic()] * tl.COACH_PER_HOUR
+            hub.coach_calls = [time.monotonic()] * web_server.COACH_PER_HOUR
             code, _, b = await request(port, "POST", "/coach", body=body)
             assert code == 429 and b"last hour" in b
-        run(live, steps)
+        run(hub, steps)

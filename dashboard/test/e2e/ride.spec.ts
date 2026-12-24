@@ -1,6 +1,8 @@
 // A demo ride from start to finish in a real browser, against the real logger (--demo).
 import { expect, test, type Page } from '@playwright/test';
 import { failOnCspViolations } from '../csp';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 failOnCspViolations(test);
@@ -9,12 +11,12 @@ const WORKOUTS = join(import.meta.dirname, '../../../workouts');
 
 // The logger keeps its ride between tests: each test starts from an empty dashboard.
 test.beforeEach(async ({ page, request }) => {
-  await request.post('/finish');
-  await request.post('/clear');
   // no countdown before Start, unless a test sets one (the countdown test does)
   await page.addInitScript(() => { if (localStorage.getItem('x2max.startCountdown') === null) localStorage.setItem('x2max.startCountdown', '0'); });
   await page.goto('/');
   await expect(page.getByRole('link', { name: /Demo/ })).toBeVisible();        // simulated trainer is up
+  await request.post('/finish');                      // passed on to this page, which runs the ride
+  await request.post('/clear');
   await openPage(page, 'Live');                       // first start may show Devices instead
 });
 
@@ -184,7 +186,6 @@ test('devices page lists the demo devices', async ({ page }) => {
   await page.getByRole('link', { name: /Open Devices/ }).click();
   const panel = page.getByRole('region', { name: 'Devices' });
   await expect(panel.getByText('Forerunner 165 (demo)').first()).toBeVisible({ timeout: 8000 });
-  await expect(panel.getByRole('button', { name: /Show other devices/ })).toBeVisible();
   await openPage(page, 'Live');
   await expect(panel).toBeHidden();
 });
@@ -233,4 +234,89 @@ test('heart-rate zones from Settings show on the Heart rate tile and in time in 
   await page.getByRole('button', { name: /^Start(?! FTP)/ }).click();
   await expect(page.getByRole('heading', { name: 'Time in heart-rate zone' })).toBeVisible({ timeout: 8000 });
   await finish(page);
+});
+
+// -- the page runs the ride, the logger keeps it --
+
+const rideRows = (page: Page) => page.evaluate(async () => {
+  const init = await new Promise<{ history: { t: number }[]; status: { ride: { dir: string; n: number } } }>((done) => {
+    const es = new EventSource('/events');
+    es.addEventListener('init', (e) => { es.close(); done(JSON.parse((e as MessageEvent).data)); });
+  });
+  return { t: init.history.map((h) => h.t), ...init.status.ride };
+});
+
+const results = () => test.info().project.outputDir;
+
+function csvRows(dir: string, n: number) {
+  const name = n > 1 ? `session_1hz_${n}.csv` : 'session_1hz.csv';
+  return readFileSync(join(results(), dir, name), 'utf8').trim().split('\n').slice(1).map((line) => Number(line.split(',')[0]));
+}
+
+const counting = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+test('reloading the page mid-ride carries the ride on, in the same file', async ({ page }) => {
+  await page.getByRole('button', { name: /^Start(?! FTP)/ }).click();
+  await expect(rideTime(page)).toHaveText(/0:0[3-9]/, { timeout: 8000 });
+  await page.reload();
+  await expect(strip(page)).toContainText('Recording ride');
+  await expect(rideTime(page)).toHaveText(/0:(0[6-9]|1\d)/, { timeout: 10_000 });
+  await finish(page);
+  await expect(strip(page)).toContainText('Saved on this computer');
+  const ride = await rideRows(page);
+  expect(ride.t).toEqual(counting(ride.t.length));
+  expect(csvRows(ride.dir, ride.n)).toEqual(ride.t);
+});
+
+test('a second screen sees the ride, and its buttons work', async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.goto('/');
+  await openPage(other, 'Live');
+  await other.getByRole('button', { name: /^Start(?! FTP)/ }).click();
+  await expect(strip(page)).toContainText('Recording ride');
+  await expect(rideTime(other)).toHaveText(/0:0[2-9]/, { timeout: 8000 });
+  await other.getByRole('button', { name: /^Lap/ }).click();
+  await expect(page.getByLabel('Current lap')).toContainText('Lap 2');
+
+  await page.close();                                 // the other page takes the ride over
+  const t = await rideTime(other).textContent();
+  await expect(rideTime(other)).not.toHaveText(t!, { timeout: 8000 });
+  await finish(other);
+  await expect(strip(other)).toContainText('Saved on this computer');
+  const ride = await rideRows(other);
+  expect(csvRows(ride.dir, ride.n)).toEqual(counting(ride.t.length));
+});
+
+test('the logger dies and comes back mid-ride: nothing is lost', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'same on every screen size');
+  const port = 8767, url = `http://127.0.0.1:${port}/`;
+  const start = async (run: string) => {
+    const p = spawn('uv', ['run', '../logger/thinkrider_logger.py', '--demo', '--no-browser', '--port', `${port}`, '--out', join(results(), run)],
+      { cwd: join(import.meta.dirname, '../..'), stdio: 'ignore', detached: true });
+    await expect.poll(() => fetch(url).then((r) => r.ok, () => false), { timeout: 20_000 }).toBe(true);
+    return p;
+  };
+  const kill = (p: ChildProcess) => new Promise((done) => { p.once('exit', done); process.kill(-p.pid!, 'SIGKILL'); });
+  let logger = await start('run-1');
+  try {
+    await page.goto(url);
+    await openPage(page, 'Live');
+    await page.getByRole('button', { name: /^Start(?! FTP)/ }).click();
+    await expect(rideTime(page)).toHaveText(/0:0[3-9]/, { timeout: 8000 });
+    const { dir, n } = await rideRows(page);
+    await kill(logger);
+    await expect(page.getByText(/Keep this tab open/).first()).toBeVisible();
+    const t = await rideTime(page).textContent();
+    await expect(rideTime(page)).not.toHaveText(t!);  // still recording
+    logger = await start('run-2');
+    await expect(page.getByText(/Keep this tab open/)).toHaveCount(0, { timeout: 15_000 });
+    await finish(page);
+    await expect(strip(page)).toContainText('Saved on this computer');
+    const ride = await rideRows(page);
+    expect(ride.dir).toBe(dir);                       // not in the new logger's folder
+    expect(ride.t.length).toBeGreaterThan(5);
+    expect(csvRows(dir, n)).toEqual(counting(ride.t.length));
+  } finally {
+    await kill(logger);
+  }
 });

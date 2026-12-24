@@ -2,37 +2,42 @@
 // recorded on this computer and on Garmin Connect, and the list of those rides: pick one for its
 // Ride review (and Ask Claude). The logger reads the ride folders (logger/training_log.py) and asks
 // Garmin through the Personal API (logger/garmin_rides.py). Or review a file from this computer.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { CoachStatus } from '../types/coach';
 import type { FtpResult } from '../types/feed';
 import type { HrSettings } from '../hr/zones';
 import { FileResult, ReviewFile, type Rider } from '../import/review-file';
 import { parseCsv, parseFit, toRide, type RideFile } from '../import/ridefile';
 import { PageHead } from '../nav/nav';
+import { fitFromCsv } from '../engine/fit';
+import { useLoad } from '../hooks/load';
 import { useStored } from '../hooks/stored';
 import { ESTIMATED, FTP_SOURCE_DEFAULT, dayOf, entries, loadByDay, powerCurve, type Entry, type FtpSource,
   type GarminLogRide, type LogRide } from '../log/load';
 import { TrainingLog } from '../log/training-log';
+import { downloadBlob } from '../util/download';
 
-type Load<T> = { state: 'loading' } | { state: 'error'; msg: string } | { state: 'done'; rows: T[] } | { state: 'off' };
-type Picked = { key: string; state: 'loading' } | { key: string; state: 'error'; msg: string } | { key: string; state: 'done'; ride: RideFile; ftp: number | null };
+type Picked = { key: string; state: 'loading' } | { key: string; state: 'error'; msg: string } | { key: string; state: 'done'; ride: RideFile; ftp: number | null; csv?: string };
 
 async function errorOf(res: Response) {
   const data = await res.json().catch(() => null) as { error?: string } | null;
   return data?.error || `The logger answered ${res.status}.`;
 }
-async function rowsOf<T>(url: string): Promise<Load<T>> {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return { state: 'error', msg: await errorOf(res) };
-    const data = await res.json() as { rides?: T[] };
-    return Array.isArray(data.rides) ? { state: 'done', rows: data.rides } : { state: 'error', msg: 'The logger sent no rides.' };
-  } catch {
-    return { state: 'error', msg: 'The dashboard lost contact with the logger.' };
-  }
+async function rowsOf<T>(url: string): Promise<T[]> {
+  const res = await fetch(url).catch(() => null);
+  const data = res?.ok ? await res.json().catch(() => null) as { rides?: T[] } | null : null;
+  if (!res || (res.ok && !data)) throw new Error('The dashboard lost contact with the logger.');
+  if (!res.ok) throw new Error(await errorOf(res));
+  if (!Array.isArray(data!.rides)) throw new Error('The logger sent no rides.');
+  return data!.rides;
 }
 
 const fmtWhen = (d: Date) => d.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+// A ride recorded here, as a .FIT made again from its CSV: also for a ride whose tab closed before Finish.
+function downloadFit(csv: string) {
+  const { name, bytes } = fitFromCsv(csv);
+  downloadBlob(new Blob([bytes as BlobPart], { type: 'application/vnd.ant.fit' }), name);
+}
 const PAGE = 15;
 const NONE_HERE: LogRide[] = [], NONE_GARMIN: GarminLogRide[] = [], NO_RESULTS: FtpResult[] = [];
 
@@ -40,8 +45,6 @@ export interface LogProps { setFtp: (v: number) => void; results: FtpResult[]; h
 
 // garmin: false in the website build (no logger): only a ride file from this computer.
 export function PastRides({ rider, coach, garmin = true, log }: { rider: Rider; coach?: CoachStatus; garmin?: boolean; log?: LogProps }) {
-  const [local, setLocal] = useState<Load<LogRide>>({ state: 'loading' });
-  const [remote, setRemote] = useState<Load<GarminLogRide>>({ state: 'off' });
   const [reload, setReload] = useState(0);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [shown, setShown] = useState(PAGE);
@@ -49,23 +52,13 @@ export function PastRides({ rider, coach, garmin = true, log }: { rider: Rider; 
   const resultRef = useRef<HTMLDivElement>(null);
   const useGarmin = garmin && !!coach?.garmin;
 
-  // The log is read from the logger when the page opens (and on Refresh): an outside system.
-  useEffect(() => {
-    if (!garmin) return;
-    let live = true;
-    void rowsOf<LogRide>('/log').then(r => { if (live) setLocal(r); });
-    return () => { live = false; };
-  }, [garmin, reload]);
-  useEffect(() => {
-    if (!useGarmin) { setRemote({ state: 'off' }); return; }
-    let live = true;
-    setRemote({ state: 'loading' });
-    void rowsOf<GarminLogRide>(`/log/garmin${reload ? '?refresh=1' : ''}`).then(r => { if (live) setRemote(r); });
-    return () => { live = false; };
-  }, [useGarmin, reload]);
+  // The log is read from the logger when the page opens, and on Refresh (the rides shown stay meanwhile).
+  const local = useLoad(garmin ? `log ${reload}` : null, () => rowsOf<LogRide>('/log'), true);
+  const garminUrl = `/log/garmin${reload ? '?refresh=1' : ''}`;
+  const remote = useLoad(useGarmin ? `garmin ${reload}` : null, () => rowsOf<GarminLogRide>(garminUrl));
 
-  const rides = local.state === 'done' ? local.rows : NONE_HERE;
-  const garminRows = remote.state === 'done' ? remote.rows : NONE_GARMIN;
+  const rides = local.state === 'done' ? local.data : NONE_HERE;
+  const garminRows = remote.state === 'done' ? remote.data : NONE_GARMIN;
   const results = log?.results ?? NO_RESULTS, hr = log?.hr ?? null, ftp = rider.ftp;
   const list = useMemo(() => entries(rides, garminRows, { results, src, ftp, hr }), [rides, garminRows, results, src, ftp, hr]);
   const today = dayOf(new Date());                    // a new day moves the chart on
@@ -80,9 +73,9 @@ export function PastRides({ rider, coach, garmin = true, log }: { rider: Rider; 
     fetch(url)
       .then(async res => {
         if (!res.ok) return settle({ key: e.key, state: 'error', msg: await errorOf(res) });
-        const ride = e.ride ? toRide(`${e.name}, ${fmtWhen(e.when)}`, parseCsv(await res.text()))
-                            : toRide(e.name, parseFit(await res.arrayBuffer()));
-        settle({ key: e.key, state: 'done', ride, ftp: e.ftp });
+        const csv = e.ride ? await res.text() : undefined;
+        const ride = csv != null ? toRide(`${e.name}, ${fmtWhen(e.when)}`, parseCsv(csv)) : toRide(e.name, parseFit(await res.arrayBuffer()));
+        settle({ key: e.key, state: 'done', ride, ftp: e.ftp, csv });
         requestAnimationFrame(() => resultRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }));
       })
       .catch((err: unknown) => settle({ key: e.key, state: 'error', msg: err instanceof Error ? err.message : 'The ride could not be read.' }));
@@ -143,7 +136,9 @@ export function PastRides({ rider, coach, garmin = true, log }: { rider: Rider; 
           {!picked ? <p className="past-empty">Pick a ride to see its review.</p>
             : picked.state === 'loading' ? <p className="past-empty" role="status">Opening the ride…</p>
             : picked.state === 'error' ? <p className="note err" role="alert">{picked.msg}</p>
-            : <div className="review-file"><FileResult ride={picked.ride} rider={picked.ftp ? { ...rider, ftp: picked.ftp } : rider} coach={coach} /></div>}
+            : <div className="review-file">
+                {picked.csv && <div className="inline"><button onClick={() => downloadFit(picked.csv!)}>Download .FIT</button></div>}
+                <FileResult ride={picked.ride} rider={picked.ftp ? { ...rider, ftp: picked.ftp } : rider} coach={coach} /></div>}
         </div>
       </div>
     </section>

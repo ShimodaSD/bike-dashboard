@@ -32,6 +32,7 @@ export interface PlotMeta {
   ftp: number;
   x0: number;
   x1: number;
+  full: [number, number];                             // the range without a zoom
   ymin: number;
   ymax: number;
   step: number;
@@ -43,14 +44,22 @@ export interface PlotMeta {
 
 export interface PlotHandlers {
   hover(t: number | null, over?: HTMLDivElement, left?: number, top?: number): void;
-  zoom(lo: number, hi: number): void;
-  reset(): void;
+  zoom(range: [number, number] | null): void;         // null: the whole ride
 }
 
 interface Tokens { grid: string; muted: string; sec: string; surf: string; col: string; zones: string[] }
 
 const FONT = '12px system-ui, sans-serif';
 const MIN_SPAN = 30;                                  // seconds: the closest zoom
+
+// Gestures ask for any range; it is kept inside the ride and no closer than MIN_SPAN.
+// Null (the whole ride) when it is as wide as the ride.
+export function clampZoom(lo: number, hi: number, [a, b]: [number, number]): [number, number] | null {
+  const w = Math.max(MIN_SPAN, hi - lo);
+  if (w >= b - a) return null;
+  const s = Math.min(Math.max(a, lo), b - w);
+  return [s, s + w];
+}
 
 export function niceStep(range: number, n: number) {
   const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
@@ -143,6 +152,7 @@ function xSplits(u: uPlot, i: number, min: number, max: number) {
 // One finger keeps scrolling the page.
 function bindGestures(u: uPlot, meta: PlotMeta, on: PlotHandlers) {
   const over = u.over;
+  const zoomTo = (lo: number, hi: number) => on.zoom(clampZoom(lo, hi, meta.full));
   const span = () => [meta.x0, meta.x1];
   const valAt = (clientX: number) => {
     const r = over.getBoundingClientRect(), [a, b] = span();
@@ -154,11 +164,11 @@ function bindGestures(u: uPlot, meta: PlotMeta, on: PlotHandlers) {
     if (e.ctrlKey) {                                   // trackpad pinch, or ctrl + wheel
       e.preventDefault();
       const [v, f] = valAt(e.clientX), w = (b - a) * Math.exp(e.deltaY * 0.01);
-      on.zoom(v - f * w, v - f * w + w);
+      zoomTo(v - f * w, v - f * w + w);
     } else if (meta.zoomed && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {   // sideways swipe pans
       e.preventDefault();
       const d = (e.deltaX / over.clientWidth) * (b - a);
-      on.zoom(a + d, b + d);
+      zoomTo(a + d, b + d);
     }
   }, { passive: false });
 
@@ -174,13 +184,13 @@ function bindGestures(u: uPlot, meta: PlotMeta, on: PlotHandlers) {
     e.preventDefault();
     const [cx, d] = mid(e.touches), r = over.getBoundingClientRect();
     const w = pinch.w * (pinch.d / d), f = (cx - r.left) / r.width;
-    on.zoom(pinch.v - f * w, pinch.v - f * w + w);
+    zoomTo(pinch.v - f * w, pinch.v - f * w + w);
   }, { passive: false });
   over.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = null; }, { passive: true });
   over.addEventListener('mouseleave', () => on.hover(null));
 }
 
-// `on`: { hover(t, over, left, top) | hover(null), zoom(lo, hi), reset() }
+// `on`: { hover(t, over, left, top) | hover(null), zoom([lo, hi] | null) }
 export function createPlot(node: HTMLDivElement, c: ChartDef, meta: PlotMeta, on: PlotHandlers): uPlot {
   const tok: Tokens = { grid: cssVar('--grid'), muted: cssVar('--text-muted'), sec: cssVar('--text-secondary'),
                 surf: cssVar('--surface-1'), col: cssVar(c.color), zones: ZONES.map((_, i) => cssVar(`--z${i + 1}`)) };
@@ -209,7 +219,7 @@ export function createPlot(node: HTMLDivElement, c: ChartDef, meta: PlotMeta, on
       y: false,
       points: { size: 9, width: 2, fill: tok.col, stroke: tok.surf },
       drag: { x: true, y: false, setScale: false, dist: 8 },
-      bind: { dblclick: () => () => { on.reset(); return null; } },
+      bind: { dblclick: () => () => { on.zoom(null); return null; } },
     },
     hooks: {
       drawAxes: [u => drawUnder(u, meta, tok)],
@@ -218,12 +228,14 @@ export function createPlot(node: HTMLDivElement, c: ChartDef, meta: PlotMeta, on
         if (!u.cursor.event) return;                  // only the chart under the pointer drives the tip
         const l = u.cursor.left;
         if (l == null || l < 0) return on.hover(null);
-        on.hover(Math.round(u.posToVal(l, 'x')), u.over, l, u.cursor.top);
+        const t = Math.round(u.posToVal(l, 'x'));
+        if (t < 0 || t >= u.data[0].length) return on.hover(null);
+        on.hover(t, u.over, l, u.cursor.top);
       }],
       setSelect: [u => {
         const s = u.select;
         if (s.width < 8) return;
-        if (meta.zoomable) on.zoom(u.posToVal(s.left, 'x'), u.posToVal(s.left + s.width, 'x'));
+        if (meta.zoomable) on.zoom(clampZoom(u.posToVal(s.left, 'x'), u.posToVal(s.left + s.width, 'x'), meta.full));
         u.setSelect({ left: 0, top: 0, width: 0, height: 0 }, false);
       }],
     },

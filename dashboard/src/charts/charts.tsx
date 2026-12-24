@@ -6,7 +6,6 @@ import { memo, useState, useEffect, useRef, useMemo, useCallback, type RefObject
 import { plannedLine, powerTol, CAD_TOL, HR_TOL, SPEED_TOL } from '../workout/workout';
 import { fmtGrade } from '../control/climb';
 import { ZONES, nz, fmtT, zoneOf } from '../util/ride';
-import { useEvent } from '../hooks/hooks';
 import { createPlot, columns, niceStep, MIN_SPAN, type ChartDef, type PlotHandlers, type PlotMeta } from './plot';
 import type uPlot from 'uplot';
 import type { Sample, SeriesKey } from '../types/feed';
@@ -57,11 +56,12 @@ function yRange(c: ChartDef, hist: Sample[], x0: number, x1: number, ftp: number
 // box), and the one effect hands it the data and scales once per ride second.
 interface ChartProps {
   c: ChartDef; hist: Sample[]; laps: number[]; ftp: number; version: number; x0: number; x1: number;
+  full0: number; full1: number;                     // the whole ride's range: a zoom stays inside it
   workout: Workout | null; zoomable: boolean; zoomed: boolean; on: PlotHandlers;
 }
-const Chart = memo(function Chart({ c, hist, laps, ftp, version, x0, x1, workout, zoomable, zoomed, on }: ChartProps) {
+const Chart = memo(function Chart({ c, hist, laps, ftp, version, x0, x1, full0, full1, workout, zoomable, zoomed, on }: ChartProps) {
   const plot = useRef<uPlot | null>(null);
-  const meta = useRef<PlotMeta>({ c, laps: [0], plan: [], ftp, x0, x1, ymin: 0, ymax: 1, step: 1, tol: TOL[c.key] }).current;
+  const meta = useRef<PlotMeta>({ c, laps: [0], plan: [], ftp, x0, x1, full: [full0, full1], ymin: 0, ymax: 1, step: 1, tol: TOL[c.key] }).current;
   const plan = useMemo(() => (workout ? plannedLine(workout, ftp, c.key) : []), [workout, ftp, c.key]);
 
   const ro = useRef<ResizeObserver | null>(null);
@@ -80,7 +80,7 @@ const Chart = memo(function Chart({ c, hist, laps, ftp, version, x0, x1, workout
   useEffect(() => {
     const u = plot.current; if (!u) return;
     const y = yRange(c, hist, x0, x1, ftp, plan);
-    Object.assign(meta, { laps, plan, ftp, x0, x1, zoomable, zoomed, ymin: y.ymin, ymax: y.ymax, step: y.step,
+    Object.assign(meta, { laps, plan, ftp, x0, x1, full: [full0, full1], zoomable, zoomed, ymin: y.ymin, ymax: y.ymax, step: y.step,
       empty: y.n ? null : c.key === 'heart_rate_bpm' && hist.length ? 'No heart-rate data' : 'Waiting for data…' });
     const cols = columns(hist);
     u.batch(() => {
@@ -88,7 +88,7 @@ const Chart = memo(function Chart({ c, hist, laps, ftp, version, x0, x1, workout
       u.setScale('x', { min: x0, max: x1 });
       u.setScale('y', { min: y.ymin, max: y.ymax });
     });
-  }, [version, x0, x1, ftp, laps, plan, zoomable, zoomed, hist, c, meta]);
+  }, [version, x0, x1, full0, full1, ftp, laps, plan, zoomable, zoomed, hist, c, meta]);
 
   return (
     <div className="chart">
@@ -112,7 +112,7 @@ const TipRow = ({ col, k, v }: { col: string; k: string; v: string }) => (
 );
 
 interface TipPos { t: number; x: number; y: number }
-function Tooltip({ s, pos, ftp, boxRef }: { s: Sample | null; pos: TipPos | null; ftp: number; boxRef: RefObject<HTMLDivElement> }) {
+function Tooltip({ s, pos, ftp, boxRef }: { s: Sample | null; pos: TipPos | null; ftp: number; boxRef: RefObject<HTMLDivElement | null> }) {
   if (!s || !pos) return null;
   const z = s.power_w > 0 ? ZONES[zoneOf(s.power_w, ftp)].n : '';
   // Beside the pointer, flipped to its left near the right edge. The tip's width is only known
@@ -151,19 +151,15 @@ export const Charts = memo(function Charts({ win, setWin, hist, laps, ftp, versi
   const [x0, x1] = zoom || full;
   const zoomable = win === 0;
 
-  // Gestures ask for any range; it is kept inside the ride and no closer than MIN_SPAN.
-  const zoomTo = useEvent((lo: number, hi: number) => {
-    const [a, b] = full, w = Math.max(MIN_SPAN, hi - lo);
-    if (w >= b - a) return setZoom(null);
-    const s = Math.min(Math.max(a, lo), b - w);
-    setZoom([s, s + w]);
-  });
-  const hoverAt = useEvent((t: number | null, over?: HTMLDivElement, left?: number, top?: number) => {
-    if (t === null || t < 0 || t >= hist.length || !over || left == null || top == null || !box.current) return setTip(null);
-    const o = over.getBoundingClientRect(), bx = box.current.getBoundingClientRect();
-    setTip({ t, x: o.left - bx.left + left, y: o.top - bx.top + top });
-  });
-  const on = useMemo<PlotHandlers>(() => ({ zoom: zoomTo, hover: hoverAt, reset: () => setZoom(null) }), [zoomTo, hoverAt]);
+  // What the plots call back with: only setters and a ref, so it never changes.
+  const on = useMemo<PlotHandlers>(() => ({
+    zoom: setZoom,
+    hover: (t, over, left, top) => {
+      if (t === null || !over || left == null || top == null || !box.current) return setTip(null);
+      const o = over.getBoundingClientRect(), bx = box.current.getBoundingClientRect();
+      setTip({ t, x: o.left - bx.left + left, y: o.top - bx.top + top });
+    },
+  }), []);
 
   return (
     <div className="charts" ref={box}>
@@ -181,6 +177,7 @@ export const Charts = memo(function Charts({ win, setWin, hist, laps, ftp, versi
         </div>
       </div>
       {CHARTS.map(c => <Chart key={c.key} c={c} hist={hist} laps={laps} ftp={ftp} version={version} x0={x0} x1={x1}
+                              full0={full[0]} full1={full[1]}
                               workout={workout} zoomable={zoomable} zoomed={!!zoom} on={on} />)}
       <Tooltip s={tip ? hist[tip.t] : null} pos={tip} ftp={ftp} boxRef={box} />
     </div>

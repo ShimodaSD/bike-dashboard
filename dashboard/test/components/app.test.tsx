@@ -584,6 +584,17 @@ describe('Stats page', () => {
     expect(screen.getByRole('button', { name: 'Compare with Tomorrow' })).toBeInTheDocument();
   });
 
+  it('remembers the workout loaded while the ride recorded', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});          // jsdom has none; the page goes to the top on Finish
+    window.location.hash = '#stats';
+    const rec = recording(), done = { ...finished(), ride: { ...rec.ride, state: 'finished' } };
+    await renderApp({ ...rec, workout: { ...WO, name: 'First' } } as Status, ride(Array(600).fill(150)));
+    latestStream().emit('status', { ...rec, workout: WO });                              // swapped mid-ride
+    latestStream().emit('status', { ...done, workout: WO });
+    latestStream().emit('status', { ...done, workout: { ...WO, name: 'Tomorrow' } });    // for the next ride
+    expect(screen.getByRole('combobox', { name: 'Ride' })).toHaveDisplayValue(/This ride · Sweet spot/);
+  });
+
   it('a workout kept from another ride doesn’t stick to this one', async () => {
     window.location.hash = '#stats';
     localStorage.setItem('x2max.rideWorkout', JSON.stringify({ ride: 'old:1', wo: { ...WO, name: 'Last week' } }));
@@ -742,7 +753,21 @@ describe('connection', () => {
     await renderApp(status({ devices: { trainer: { mode: 'auto' }, hr: { mode: 'auto' } } }));
     expect(screen.getByRole('heading', { name: 'Devices' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Devices' })).toHaveAttribute('aria-current', 'page');
-    expect(posted()).toContain('/devices/scan');
+  });
+
+  it('a ride whose tab was reloaded says it waits for the trainer', async () => {
+    await renderApp(recording({ state: 'off', connected: false, device: null }), ride([200, 200]));
+    expect(document.querySelector('.strip')).toHaveTextContent('No trainer: the ride timer waits and goes on by itself');
+    latestStream().emit('status', recording());
+    expect(document.querySelector('.strip')).toHaveTextContent('Recording ride 1');
+  });
+
+  it('a finished ride says Saved only once its file is on disk', async () => {
+    const st = finished();
+    await renderApp({ ...st, ride: { ...st.ride, saved: false } }, ride([200, 200]));
+    expect(document.querySelector('.strip')).toHaveTextContent('Saving…');
+    latestStream().emit('status', { ...st, ride: { ...st.ride, saved: true } });
+    expect(document.querySelector('.strip')).toHaveTextContent('Saved on this computer');
   });
 
   it('the logo goes back to Live', async () => {

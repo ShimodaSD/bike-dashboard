@@ -20,7 +20,7 @@ A small local tool instead of a heavy training app: it works on macOS where Thin
 
 ## Operating Context
 
-- `uv run logger/thinkrider_logger.py` connects over Bluetooth LE to the trainer and, optionally, a Garmin Forerunner 165 broadcasting heart rate, then serves the dashboard at `http://localhost:8000`.
+- `uv run logger/thinkrider_logger.py` serves the dashboard at `http://localhost:8000` and opens it in Chrome or Edge. The dashboard tab connects over Bluetooth to the trainer and, optionally, a Garmin Forerunner 165 broadcasting heart rate, and records the ride; the logger saves it to `rides/` and relays it to the phone.
 - Press Start to record, Finish (double click) to end the ride. Before Start the dashboard shows live numbers but saves nothing.
 - Zwift and the ThinkRider app must be closed: the trainer and the watch accept one Bluetooth connection at a time.
 - Rides are saved to `rides/x2max_YYYYMMDD_HHMMSS/` and sent to Strava or Garmin Connect from the dashboard (downloads the .FIT and opens the upload page).
@@ -31,7 +31,7 @@ A small local tool instead of a heavy training app: it works on macOS where Thin
 - Dashboard is React (source in `dashboard/src`, built with pnpm) served by the Python logger (uv).
 - Must stay light on CPU and battery on a laptop running unplugged: no heavy animation, WebGL or constant re-rendering beyond what live data needs.
 - Must work with no internet connection: no CDN scripts, web fonts or remote assets at runtime; everything is bundled locally.
-- Must work in a laptop browser on macOS and on the Galaxy S26+ at phone width.
+- Must work in Chrome or Edge on macOS (Safari has no Web Bluetooth: it can only watch) and on the Galaxy S26+ at phone width.
 
 ## Brand Commitments
 

@@ -153,20 +153,7 @@ input[aria-invalid=true] { border-color: var(--critical); }
 .slot-dev { display: flex; align-items: center; gap: 8px; font-size: 16px; min-width: 0; }
 .slot-dev b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nearby { min-width: 0; }
-.nearby .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .nearby h3 { font-size: 14px; font-weight: 600; margin: 0; color: var(--text-secondary); }
-.nearby ul { list-style: none; margin: 8px 0 0; padding: 0; }
-.nearby li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--grid); min-width: 0; }
-.nearby .dname { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: 14px; font-weight: 600;
-                 overflow-wrap: anywhere; }
-.nearby .dname small { font-size: 12px; font-weight: 400; color: var(--text-muted); }
-.nearby .dact { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.nearby .empty { padding: 10px 0 4px; margin: 0; }
-.nearby > button.quiet { margin-top: 6px; }
-.bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; flex: none; }
-.bars i { width: 4px; border-radius: 1px; background: var(--border); }
-.bars i:nth-child(1) { height: 5px; } .bars i:nth-child(2) { height: 9px; } .bars i:nth-child(3) { height: 14px; }
-.bars i.on { background: var(--text-secondary); }
 
 /* ---------------- ride strip: same height in every state so Start never shifts the page */
 .strip { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; min-height: 56px; margin-bottom: 12px;
@@ -826,7 +813,7 @@ html.mini-doc body::before { display: none; }
 .zonebar.hr span { height: 4px; }
 .zonebar.hr span.on { height: 10px; box-shadow: 0 0 0 2px var(--text-primary); }
 
-/* Website build (src/web/): the notice above the pages and the Devices help */
+/* Bluetooth in the browser: the notice above the pages and the Devices help */
 .web-notice { background: color-mix(in oklab, var(--warning) 12%, var(--glass)); border: 1px solid var(--warning); color: var(--text-primary);
               padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; font-size: 14px; }
 .web-notice.demo { border-color: var(--power); background: color-mix(in oklab, var(--power) 12%, var(--glass)); }

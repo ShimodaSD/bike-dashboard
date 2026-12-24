@@ -17,7 +17,7 @@ function read(key: string): unknown {
   return cache.get(key);
 }
 
-function write(key: string, v: unknown) {
+export function writeStored(key: string, v: unknown) {
   cache.set(key, v);
   try { localStorage.setItem(PREFIX + key, JSON.stringify(v)); } catch (e) { /* not available: keep it in memory */ }
   (listeners.get(key) || []).forEach(l => l());
@@ -45,7 +45,7 @@ export function useStored<T>(key: string, initial: T): [T, (next: T | ((cur: T) 
   const value = stored === undefined ? initial : (stored as T);
   const set = useCallback((next: T | ((cur: T) => T)) => {
     const cur = read(key) as T | undefined;
-    write(key, typeof next === 'function' ? (next as (cur: T) => T)(cur === undefined ? initial : cur) : next);
+    writeStored(key, typeof next === 'function' ? (next as (cur: T) => T)(cur === undefined ? initial : cur) : next);
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- `initial` is a constant per key
   return [value, set];
 }

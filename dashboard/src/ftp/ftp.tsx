@@ -1,4 +1,4 @@
-// FTP test: a guided 20-minute test run by the logger (logger/ftp_test.py).
+// FTP test: a guided 20-minute test run by the engine (engine/ftp-test.ts).
 //   POST /ftp-test/start?ftp=   start a ride with the test (ftp = the FTP the targets use now)
 //   POST /ftp-test/cancel       stop the test, keep riding
 //   POST /ftp-test/delete?id=   remove a saved result

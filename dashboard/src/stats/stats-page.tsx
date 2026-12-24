@@ -2,10 +2,11 @@
 // Pick this ride or one recorded here before (the logger keeps the workout each ride followed,
 // GET /log/workout.json); a ride without one can be compared with a workout file or the loaded one.
 // Worked out in this browser from the 1 Hz samples (stats/analysis.ts). Derived while rendering.
-import { memo, useEffect, useMemo, useState, type ChangeEvent, type PointerEvent } from 'react';
+import { memo, useMemo, useState, type ChangeEvent, type PointerEvent } from 'react';
 import type { Sample } from '../types/feed';
 import type { Workout } from '../types/workout';
 import type { LogRide } from '../log/load';
+import { useLoad } from '../hooks/load';
 import { PageHead } from '../nav/nav';
 import { parseCsv } from '../import/ridefile';
 import { parseWorkout } from '../workout/workout';
@@ -22,53 +23,48 @@ interface StatsPageProps {
   log: boolean;                       // the logger's saved rides (false in the website build)
 }
 
-type Picked = { state: 'loading' } | { state: 'error'; msg: string } | { state: 'done'; hist: Sample[]; wo: Workout | null; ftp: number; kg: number | null };
+interface SavedRide { hist: Sample[]; wo: Workout | null; ftp: number; kg: number | null }
+
+async function savedRides(): Promise<LogRide[]> {
+  try {
+    const res = await fetch('/log');
+    if (!res.ok) throw new Error();
+    const data = await res.json() as { rides?: LogRide[] };
+    return Array.isArray(data.rides) ? data.rides : [];
+  } catch { throw new Error('The saved rides could not be read from the logger.'); }
+}
+
+// A saved ride: its 1 Hz CSV and the workout saved with it. ftp / kg fill in what the ride didn't save.
+async function savedRide(r: LogRide, ftp: number, kg: number | null): Promise<SavedRide> {
+  const q = encodeURIComponent(r.id);
+  const [text, wo] = await Promise.all([
+    fetch(`/log/ride.csv?id=${q}`).then(res => { if (!res.ok) throw new Error('This ride could not be read.'); return res.text(); }),
+    r.workout ? fetch(`/log/workout.json?id=${q}`).then(res => (res.ok ? res.json() as Promise<Workout> : null)).catch(() => null) : null,
+  ]);
+  return { hist: samplesOfCsv(parseCsv(text)), wo, ftp: r.ftp_w ?? ftp, kg: r.kg ?? kg };
+}
 const CURRENT = 'current';
 
 const fmtWhen = (iso: string | null) => (iso ? new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z')
   .toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Ride');
 
 export function StatsPage({ current, ftp, kg, loaded, log }: StatsPageProps) {
-  const [rides, setRides] = useState<LogRide[] | null>(null);
-  const [logErr, setLogErr] = useState<string | null>(null);
   const [key, setKey] = useState<string | null>(null);
-  const [picked, setPicked] = useState<Picked | null>(null);
   const [other, setOther] = useState<{ key: string; wo: Workout } | null>(null);   // a workout picked to compare with
   const [woErr, setWoErr] = useState<string | null>(null);
 
-  // The saved rides are read from the logger when the page opens: an outside system.
-  useEffect(() => {
-    if (!log) return;
-    let live = true;
-    fetch('/log').then(async res => {
-      if (!res.ok) throw new Error();
-      const data = await res.json() as { rides?: LogRide[] };
-      if (live) setRides(Array.isArray(data.rides) ? data.rides : []);
-    }).catch(() => { if (live) setLogErr('The saved rides could not be read from the logger.'); });
-    return () => { live = false; };
-  }, [log]);
+  // The saved rides are read from the logger when the page opens.
+  const saved = useLoad(log ? 'rides' : null, savedRides);
+  const rides = saved.state === 'done' ? saved.data : null, logErr = saved.state === 'error' ? saved.msg : null;
 
   const hasCurrent = !!current && current.hist.length > 0;
   // The ride shown: the one picked, else this ride, else the newest saved ride with a workout.
   // 'This ride' picked and then cleared (Clear, a new Start) falls back the same way.
   const shown = (key === CURRENT && !hasCurrent ? null : key) ?? (hasCurrent ? CURRENT : (rides?.find(r => r.workout) ?? rides?.[0])?.id ?? null);
 
-  // A saved ride is fetched when it is shown: its 1 Hz CSV and the workout saved with it.
-  useEffect(() => {
-    if (!shown || shown === CURRENT || !rides) return;
-    const r = rides.find(x => x.id === shown);
-    if (!r) return;
-    let live = true;
-    setPicked({ state: 'loading' });
-    const q = encodeURIComponent(r.id);
-    Promise.all([
-      fetch(`/log/ride.csv?id=${q}`).then(res => { if (!res.ok) throw new Error('This ride could not be read.'); return res.text(); }),
-      r.workout ? fetch(`/log/workout.json?id=${q}`).then(res => (res.ok ? res.json() as Promise<Workout> : null)).catch(() => null) : Promise.resolve(null),
-    ]).then(([text, wo]) => {
-      if (live) setPicked({ state: 'done', hist: samplesOfCsv(parseCsv(text)), wo, ftp: r.ftp_w ?? ftp, kg: r.kg ?? kg });
-    }).catch((e: unknown) => { if (live) setPicked({ state: 'error', msg: e instanceof Error ? e.message : 'This ride could not be read.' }); });
-    return () => { live = false; };
-  }, [shown, rides]); // eslint-disable-line react-hooks/exhaustive-deps -- ftp / kg only fill in what the ride didn't save
+  // A saved ride is fetched when it is shown.
+  const ride = rides?.find(r => r.id === shown);
+  const picked = useLoad(ride?.id ?? null, () => savedRide(ride!, ftp, kg));
 
   const onWorkoutFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -80,7 +76,7 @@ export function StatsPage({ current, ftp, kg, loaded, log }: StatsPageProps) {
 
   const view = shown === CURRENT && current
     ? { hist: current.hist, version: current.version, wo: current.wo, ftp: current.ftp, kg, ok: true }
-    : shown !== CURRENT && picked?.state === 'done' ? { ...picked, version: 0, ok: true } : null;
+    : shown !== CURRENT && picked.state === 'done' ? { ...picked.data, version: 0, ok: true } : null;
   const compareWith = other && other.key === shown ? other.wo : null;
   const plan = compareWith ?? view?.wo ?? null;
   const savedPlan = view?.wo ?? null;
@@ -106,8 +102,8 @@ export function StatsPage({ current, ftp, kg, loaded, log }: StatsPageProps) {
       </div>
       {!shown ? <p className="past-empty">{log ? 'Ride with a workout loaded on Training, then see here how closely you followed it.'
                                               : 'Start a ride with a workout loaded on Training, then see here how closely you followed it.'}</p>
-        : shown !== CURRENT && picked?.state === 'loading' ? <p className="past-empty" role="status">Opening the ride…</p>
-        : shown !== CURRENT && picked?.state === 'error' ? <p className="note err" role="alert">{picked.msg}</p>
+        : shown !== CURRENT && picked.state === 'loading' ? <p className="past-empty" role="status">Opening the ride…</p>
+        : shown !== CURRENT && picked.state === 'error' ? <p className="note err" role="alert">{picked.msg}</p>
         : view && <RideStatsView hist={view.hist} version={view.version} ftp={view.ftp} kg={view.kg} plan={plan} />}
     </section>
   );

@@ -1,21 +1,32 @@
 # bike-dashboard
 
-Log every Bluetooth LE packet from a ThinkRider X2Max (or any FTMS / Cycling Power
-smart trainer) and watch a live training dashboard in your browser.
+A live training dashboard for a ThinkRider X2Max (or any FTMS / Cycling Power smart trainer).
+The page itself connects to the trainer over Bluetooth and records the ride, in **Chrome or Edge**
+(Safari and Firefox can't use Bluetooth). A small logger next to it saves every second to `rides/`,
+keeps the Mac awake, holds the Claude and Garmin keys and shows the ride on your phone.
 
 ## Folders
 
 ```
 Start X2Max.command   double-click to start (macOS); Start X2Max demo.command: no trainer
 scripts/              start.sh: update, install, build if needed, then start the logger
-logger/               thinkrider_logger.py: Bluetooth, recording, .FIT, web server
-                      trainer_control.py: climb simulation / ERG over FTMS (off by default)
-                      ftp_test.py: the guided FTP test and its saved results
-                      fec.py: Tacx FE-C over Bluetooth (control for Tacx trainers without FTMS)
+logger/               the helper next to the dashboard: no Bluetooth, no ride maths
+                      thinkrider_logger.py: the script you run: options, start and stop
+                      hub.py: which tab runs the ride, and passing it on to disk and other screens
+                      ride_files.py: the files of each ride; settings_store.py: what's kept in config/
+                      web_server.py: the dashboard page, its feed and commands; web_access.py: who may use it
+                      browser.py: opens Chrome or Edge; keep_awake.py; paths.py: file locations; ports.py
                       coach.py: Ask Claude; garmin_rides.py: Garmin Personal API; env.py: .env keys
                       training_log.py: one summary per ride in rides/, for the training log
 dashboard/            dashboard.html (built, served by the logger) and its React + TypeScript source in src/
-  src/types/          the logger's SSE payloads (feed.ts) and the workout model (workout.ts)
+  src/app.tsx         puts the pages together: the ride's state, start / lap / pause / finish, keys
+  src/header/         header: device pills, ride buttons, the countdown before Start
+  src/live/           Live page: number tiles, ride totals, laps, the strip with Download and Send
+  src/engine/         the one engine of both builds: Web Bluetooth, packets, the 1 Hz recording,
+                      trainer control (FTMS and Tacx FE-C), the FTP test, the .FIT writer
+  src/devices/        Devices page and the notice about which browser to use; src/settings/: Settings page
+  src/ui/             small pieces every page's buttons share
+  src/types/          the engine's feed (feed.ts) and the workout model (workout.ts)
   src/workout/        workout files: reading .zwo / .erg / .mrc, step targets, off-target beep
   src/control/        Trainer control band: grade slider, ERG, workout grades
   src/ftp/            FTP test: start button, test band, result and saved results
@@ -28,16 +39,17 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   routes/             the famous climbs: drop their GPX files here and run pnpm routes (scripts/route-presets.mjs)
   src/past/           Past rides page (#rides): the training log and every ride, pick one to review
   src/log/            training log: ride load, fitness / fatigue / form, power curve, its chart
-  src/backend/        which build this is (mode.ts) and the one way the pages talk to their backend (api.ts)
-  src/web/            the website build's engine: Web Bluetooth, recording, trainer control, FTP test, .FIT
+  src/backend/        which build this is (mode.ts), the one way the pages talk to the engine (api.ts)
+                      and this tab's link to the logger (helper.ts)
   web-dist/           index.html, the website build (pnpm build:web; not committed)
   test/               dashboard tests: unit/ (Vitest), components/ (React Testing Library), e2e/ and
                       e2e-web/ (Playwright: the logger's build, the website build)
 .github/workflows/    pages.yml: publishes the website build to GitHub Pages on a push to main
-tests/                logger tests (pytest); helpers/ has the fake Bluetooth, a .FIT reader and an HTTP client
+tests/                logger tests (pytest); helpers/ has a stand-in for the engine tab and an HTTP client
 workouts/             test workouts: power, heart rate, cadence and speed targets (load them in Settings)
 rides/                your recordings, one folder per run (not committed)
-config/               devices.json (your trainer / HR pick), ftp_tests.json (FTP test results),
+config/               ftp_tests.json (FTP test results), trainer.json (climb feel), workout.json (loaded workout),
+                      devices.json (the trainer / HR device used last),
                       training_log.json (ride summaries, rebuilt from rides/ when missing),
                       phone_token (the key in the --phone link),
                       kept on this computer (not committed)
@@ -64,12 +76,18 @@ Each of these:
 3. **rebuilds the dashboard** if you changed `dashboard/src` (with pnpm; `--rebuild` forces it),
 4. **tells you which optional features are off** because a key is missing from `.env`
    ([Ask Claude and Garmin](#dashboard)),
-5. **starts the logger on a free port** and opens the dashboard in your browser.
+5. **starts the logger on a free port** and opens the dashboard in Chrome, or Edge if there is no
+   Chrome (whatever your default browser is).
 
 The dashboard is on http://localhost:8000. If another program already uses port 8000 (a Docker
 container, say, which shows `{"detail":"Not Found"}`), the logger takes the next free port and
 prints it: `Dashboard: http://localhost:8001`. Settings saved in the browser (FTP, weight)
 belong to the address, so they start fresh on a new port.
+
+**Keep the dashboard tab open while you ride: it is what records.** It may be behind other windows
+or tabs. The browser asks before closing it mid-ride. If it closes anyway, every second so far is
+saved: open the dashboard again, connect the trainer and the ride carries on. If the logger stops,
+the tab keeps recording and hands over the whole ride when the logger is back.
 
 A Terminal window shows the log; leave it open. To stop, use **Settings > Stop logger**, close
 the window or press Ctrl+C (a ride in progress is saved either way). If Finder says a
@@ -98,8 +116,8 @@ don't have this repo, such as a friend with a Tacx.
 1. Open the link in **Chrome or Edge** on a computer or an Android phone. Safari and iPhone can't
    connect to Bluetooth devices from a web page.
 2. **Devices** › **Connect trainer**: the browser lists nearby trainers; pick it and press Pair. Do the
-   same for a heart-rate strap or a watch broadcasting heart rate (optional). Next time the page
-   reconnects by itself where the browser allows it, or press Connect again.
+   same for a heart-rate strap or a watch broadcasting heart rate (optional). See
+   [below](#connect-your-trainer-and-heart-rate-device).
 3. **Start**, ride, **Finish**, then **Send to Strava**: it downloads the `.FIT` and opens Strava's
    upload page.
 
@@ -113,31 +131,32 @@ computer awake with `caffeinate` (the screen still stays on while the page is op
 It is built from the same source (`pnpm build:web`, see [Dashboard](#dashboard)) and published by
 `.github/workflows/pages.yml` on every push to `main` that changes `dashboard/`.
 
-## Pick your trainer and heart-rate device
+## Connect your trainer and heart-rate device
 
-Click the status pills at the top of the dashboard (**Devices**). The panel shows what is
-connected and scans for nearby trainers and heart-rate broadcasts for a few seconds. Click
-**Connect** next to the X2Max and next to the Forerunner, **Disconnect** to drop one, or
-connect another device to switch. Other Bluetooth devices are under **Show other devices**.
+Press **Connect trainer** on the dashboard (or click the status pills at the top, **Devices**), in the
+Chrome or Edge tab on the computer. The browser shows a list of nearby trainers: pick the X2Max and
+press Pair. Do the same with **Connect heart rate** for the Forerunner or a strap. The first time,
+macOS asks if Chrome may use Bluetooth: allow it (System Settings › Privacy & Security › Bluetooth).
 
-Your picks are saved in `config/devices.json`, and the logger connects to
-them by itself on the next start. On the very first start (nothing picked yet) it takes
-the first ThinkRider / FTMS trainer and the first heart-rate broadcast it finds, and the
-panel opens so you can change that. Disconnecting the trainer during a ride pauses the
-ride timer (the panel asks you to click twice). The logger only listens unless you turn on
-**Trainer control** (below).
+Browsers only connect after a click, so you do this again each time the page is opened or
+reloaded. While the page stays open, a device that drops out is reconnected by itself, and the ride
+timer waits for the trainer. **Disconnect** during a ride asks you to click twice.
 
-**Tacx Flow Smart** (and other Tacx smart trainers): shows up as a trainer in the panel
+One tab runs the ride. A second tab or the phone shows the same ride and its buttons work, except
+**Connect**. If the tab that runs the ride closes, another Chrome or Edge tab on the computer takes over,
+and you connect the trainer there. The dashboard only listens unless you turn on **Trainer control** (below).
+
+**Tacx Flow Smart** (and other Tacx smart trainers): shows up in the trainer list
 (name `Tacx Flow …`). Climb simulation and ERG use FTMS when its firmware has it (update it
 once with the Tacx Training app), and otherwise Tacx's own FE-C over Bluetooth
-(`logger/fec.py`). Close the Tacx app before connecting here. It is a
+(`dashboard/src/engine/packets.ts`). Close the Tacx app before connecting here. It is a
 wheel-on trainer, so check the tyre pressure and roller pressure the same way every ride, and
 expect it to top out around 6 % of real grade feel (about 800 W).
 
 ## Simulate climbs (Trainer control)
 
-The **Trainer control** switch under the ride strip lets the logger drive the trainer over
-FTMS, the same standard control Zwift uses. It is off every time the logger starts.
+The **Trainer control** switch under the ride strip lets the dashboard drive the trainer over
+FTMS, the same standard control Zwift uses. It is off every time the page opens.
 
 - **Climb**: pick a grade with the quick buttons (0, 3, 6, 10 %), the slider (−5 to 15 %),
   − / + or the <kbd>−</kbd> <kbd>+</kbd> keys. The trainer gets harder or easier like a real hill.
@@ -152,7 +171,7 @@ FTMS, the same standard control Zwift uses. It is off every time the logger star
   mid-climb too, and the logger remembers them in `config/trainer.json`. The ride still records
   the road grade you picked.
 - **Safety**: the grade goes back to 0 % on Finish, when the trainer disconnects and when the
-  logger stops (control is then handed back). If Zwift or the ThinkRider app takes the trainer,
+  logger stops (control is then handed back). Closing the tab drops the connection, which releases the trainer too. If Zwift or the ThinkRider app takes the trainer,
   control turns itself off and the dashboard says so.
 
 The grade is saved in `session_1hz.csv` (`grade_pct`). `--demo` simulates it too: speed drops on a
@@ -161,12 +180,9 @@ climb and ERG holds the power.
 Command line, if you prefer:
 
 ```bash
-uv run logger/thinkrider_logger.py            # find the trainer, log + open the dashboard
+uv run logger/thinkrider_logger.py            # save rides + open the dashboard
 uv run logger/thinkrider_logger.py --demo     # simulated ride, no trainer needed
-uv run logger/thinkrider_logger.py --scan     # list nearby BLE devices
 uv run logger/thinkrider_logger.py --host 0.0.0.0   # view from a phone/tablet on the same Wi-Fi (open the link it prints)
-uv run logger/thinkrider_logger.py --hr-name forerunner   # pick the heart-rate watch/strap by name
-                                                   # (--address / --hr-address / --no-hr also work)
 ```
 
 Close Zwift / the ThinkRider app first: the trainer usually allows only one Bluetooth connection.
@@ -177,19 +193,19 @@ it). Ended too soon? **Resume ride** on the finished screen carries on with the 
 writes the .FIT again. **Pause** (or <kbd>P</kbd>) stops the ride timer mid-ride: nothing is
 recorded, so averages, distance and calories skip the stop, a loaded workout waits at the
 same point of its step and the off-target beep stays quiet. **Resume** carries on; the .FIT
-marks the pause so Strava shows the right moving time. Before Start the dashboard shows live numbers but saves nothing. Use `--autostart` to record straight away.
+marks the pause so Strava shows the right moving time. Before Start the dashboard shows live numbers but saves nothing.
 
-Each run is saved to `rides/x2max_YYYYMMDD_HHMMSS/`: `ride_<date>_<time>.fit` (one per ride),
-`session_1hz.csv` (with your weight and FTP in each row), `decoded.csv`, `raw_packets.csv` and `gatt_dump.json`. Ctrl+C in the
-middle of a ride still saves the `.fit`. To rebuild the `.fit` files from the saved CSVs
-(`session_1hz.csv` -> `ride.fit`, `session_1hz_2.csv` -> `ride_2.fit`, ...):
-`uv run logger/thinkrider_logger.py --fit-from rides/x2max_YYYYMMDD_HHMMSS`.
+Each run is saved to `rides/x2max_YYYYMMDD_HHMMSS/`: `session_1hz.csv` (with your weight and FTP in
+each row), `workout.json` if you followed one, `raw_packets.csv` (every Bluetooth packet as hex) and
+`ride_<date>_<time>.fit` (one per ride). Ctrl+C in the middle of a ride still saves the `.fit`, as long
+as the dashboard is open. To get a `.fit` from any saved ride, open it in **Past rides** and press
+**Download .FIT**.
 
 Tests: see [Testing](#testing).
 
 ## Heart rate from a Garmin watch (Forerunner 165)
 
-The logger connects to the watch as a second Bluetooth device, next to the trainer,
+The dashboard connects to the watch as a second Bluetooth device, next to the trainer,
 and reconnects by itself if it drops. Watch heart rate takes priority over any heart
 rate the trainer reports.
 
@@ -197,10 +213,8 @@ rate the trainer reports.
    Accessories > Wrist Heart Rate > Broadcast Heart Rate (or add the Broadcast Heart
    Rate control to the controls menu). The exact menu names can vary a little by
    firmware.
-2. Start the logger. It picks the first device that broadcasts heart rate, preferring
-   Garmin / Forerunner names. The header shows `HR · <device>` once it's connected.
-3. If it picks the wrong device (e.g. a chest strap nearby), open **Devices** on the
-   dashboard and connect the Forerunner instead. It is remembered from then on.
+2. On the dashboard open **Devices**, press **Connect heart rate** and pick the Forerunner.
+   The header shows `HR · <device>` once it's connected.
 
 The watch accepts one Bluetooth heart-rate connection at a time, so close Zwift or other
 apps that might grab it.
@@ -242,7 +256,7 @@ Garmin's own TSS. Rides under 5 minutes and `--demo` rides are left out. The log
 once and keeps a summary per ride in `config/training_log.json`.
 
 Under it, **Rides** lists them all, newest first: pick one for the same review as a finished ride
-(the logger downloads a Garmin ride's original `.fit`). Or open **Or review a ride file from this
+(the logger downloads a Garmin ride's original `.fit`), or **Download .FIT** for a ride recorded here. Or open **Or review a ride file from this
 computer** and pick a `.fit` (this logger, Garmin, Wahoo, Zwift, Strava's Export original), a `.tcx`,
 a `.gpx` with power, or this logger's `session_1hz.csv`. Files are read in the browser and nothing
 is saved; the trainer doesn't need to be on. The website build has no logger, so it has no training
@@ -352,36 +366,38 @@ pnpm build           # rewrites dashboard/dashboard.html
 pnpm build:web       # the website: dashboard/web-dist/index.html (Bluetooth in the browser)
 ```
 
-Both builds come from the same pages. In the website build `src/backend/api.ts` sends the feed and
-the commands to `src/web/engine.ts` in the tab instead of the logger, and `WEB` (`src/backend/mode.ts`)
-hides what needs the Mac. The logger's `dashboard.html` doesn't contain the browser engine.
-The browser engine ports the logger's decoders, trainer control, FTP test and `.FIT` writer: when
-you change one side, change the other.
+Both builds run the same pages and the same engine (`src/engine/`) in the tab. In the logger's build
+`src/backend/helper.ts` also sends the ride to the logger; the website build keeps it in the browser, and
+`WEB` (`src/backend/mode.ts`) hides what needs the Mac.
 
 esbuild strips the types without checking them, so run `pnpm typecheck` before a build.
-The SSE payload types in `dashboard/src/types/feed.ts` mirror what `logger/thinkrider_logger.py`
-sends: change both together.
 
-The script talks to the page over `GET /events` (Server-Sent Events: `init`,
-`sample`, `preview`, `live`, `status`, `laps`; `/events?live=2` caps `live` at 2/s), `POST /start`, `/finish`, `/lap`, `/clear`, `/quit`,
-`POST /devices/scan`, `/devices/use?role=trainer|hr&address=..&name=..`,
-`/devices/off?role=..`, `/ftp-test/start?ftp=..`, `/ftp-test/cancel`, `/ftp-test/delete?id=..`, `GET /ride.fit`,
-and for the training log `GET /log`, `/log/ride.csv?id=..` and `/log/garmin`. POSTs from other
-sites are refused (the Origin must match, and the Host must be localhost, an IP address or a
-`.local` name).
+**How the page and the logger talk** (`src/backend/helper.ts`, `logger/hub.py`). Every tab opens `GET /events`
+(Server-Sent Events; `?live=2` caps `live` at 2/s). The logger makes the first tab on this computer
+that has Bluetooth the engine tab: its `engine` event carries the saved settings and the ride so far.
+The engine tab sends what happens with `POST /engine/push` (`init`, `sample`, `laps`, `status`, `live`,
+`preview`, `raw`, `save`, `reply`) and the finished file with `POST /engine/fit`. The logger writes it to
+disk and passes it on to the other screens, in the shapes of `src/types/feed.ts`. If a second is missing
+it answers 409 and the tab sends the whole ride. A button pressed on another screen (`POST /start`,
+`/finish`, `/lap`, `/pause`, `/control/...`, `/workout`, `/ftp-test/...`, `/devices/off`, ...) reaches
+the engine tab as a `command` event; with no engine tab the answer is 503.
+
+The logger itself answers `GET /ride.fit`, `/log`, `/log/ride.csv?id=..`, `/log/garmin`, the coach and music
+requests and `POST /quit`. POSTs from other sites are refused (the Origin must match, and the Host must be
+localhost, an IP address or a `.local` name), and only a tab on this computer can be the engine tab.
 
 ## Testing
 
-Nothing needs a trainer: the logger tests use a fake Bluetooth stack, and the end-to-end tests
+Nothing needs a trainer: the engine's tests use a fake Bluetooth stack, and the end-to-end tests
 run the logger with `--demo`.
 
 ```bash
-uv run pytest                 # logger: decoders, 1 Hz timeline, ride / lap maths, .FIT, web server,
-                              # origin protection, reconnects, trainer control safety
+uv run pytest                 # logger: ride files, who runs the ride, restarts, settings, web server,
+                              # origin protection, training log, coach
 
 cd dashboard
 pnpm install
-pnpm test                     # Vitest: ride maths, workouts, beep rules, live feed, components
+pnpm test                     # Vitest: the engine (packets, trainer control, FTP test, .FIT), ride maths, components
 pnpm build                    # the end-to-end tests use the built dashboard.html
 pnpm exec playwright install chromium   # once
 pnpm test:e2e                 # Playwright: a demo ride in Chromium at laptop and phone size
@@ -389,17 +405,18 @@ pnpm build:web && pnpm test:e2e:web   # the website build's demo ride (no logger
 pnpm test:all                 # typecheck + Vitest + Playwright
 ```
 
-- `tests/` (pytest, run with uv): one file per area. `helpers/fit.py` reads a `.fit` back field
-  by field, `helpers/http.py` runs the logger's web server on a free port.
+- `tests/` (pytest, run with uv): one file per area. `helpers/engine.py` stands in for the engine
+  tab, `helpers/http.py` runs the logger's web server on a free port.
 - `dashboard/test/unit/`: pure logic (`src/util/ride.ts`, `src/workout/workout.tsx`, the feed store).
+- `dashboard/test/unit/engine-golden.test.ts`: the engine must give the same decoded packets, trainer
+  commands and `.FIT` bytes as the Python logger it replaced (`test/fixtures/logger-*.json`).
 - `dashboard/test/components/`: the dashboard and its panels in jsdom, against a fake event
   stream (`test/fixtures/`). Charts are stubbed there (uPlot needs a canvas) and covered end to end.
 - `dashboard/test/e2e/`: starts `logger/thinkrider_logger.py --demo` on port 8765 (so a logger
   you have running on 8000 doesn't clash) and rides it: Start, Lap, Finish, the `.FIT` download,
-  Resume, a workout, Trainer control and the device panel. Output goes to `dashboard/test-results/`.
+  Resume, a workout, Trainer control, a reload mid-ride, a second screen and a logger that dies mid-ride. Output goes to `dashboard/test-results/`.
 - `dashboard/test/e2e-web/`: serves `web-dist/index.html` on port 8766 and rides the website build's
-  demo (`?demo`). `test/unit/web-*.test.ts` cover its packets, trainer control, engine and `.FIT`, which
-  must match the logger's byte for byte (`test/fixtures/logger-fit.json`, made with `build_fit()`).
+  demo (`?demo`).
 - `pnpm test:watch` reruns the Vitest tests on save.
 
 Every pull request runs all of this on GitHub (`.github/workflows/checks.yml`). It also rebuilds

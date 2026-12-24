@@ -7,8 +7,7 @@
 //   POST /control/sim?difficulty=&crr=&cw=   climb feel (in this band, control/climb-feel.tsx)
 // status.control = { enabled, state, mode: 'sim'|'erg', grade, trainer_grade, sim, power_w, msg,
 //                    supports, power_range }
-import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react';
-import { useEvent } from '../hooks/hooks';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import type { ControlState, ControlStatus } from '../types/feed';
 import type { WorkoutAt } from '../types/workout';
 import { ClimbFeel } from './climb-feel';
@@ -34,17 +33,19 @@ const STATE_TXT: Record<ControlState, string> = {
 
 // Sends at most every `gap` ms while a slider is dragged, and always the last value.
 // A send still pending when the dial goes away (control off, Climb <-> ERG) is dropped, so a
-// late grade can't flip the trainer back to the other mode.
+// late grade can't flip the trainer back to the other mode: `dropPending` goes on the dial's element as
+// its ref, and its cleanup runs when the element leaves the page (each mode's dial has its own key).
 export function useThrottled(fn: (v: number) => void, gap = 150) {
-  const last = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(), pending = useRef(0);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  return useCallback((v: number) => {
+  const last = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined), pending = useRef(0);
+  const dropPending = useCallback((_: Element | null) => () => clearTimeout(timer.current), []);
+  const send = useCallback((v: number) => {
     pending.current = v;
     const wait = gap - (Date.now() - last.current);
     if (wait <= 0) { last.current = Date.now(); fn(v); return; }
     clearTimeout(timer.current);
     timer.current = setTimeout(() => { last.current = Date.now(); fn(pending.current); }, wait);
   }, [fn, gap]);
+  return { send, dropPending };
 }
 
 // One number shown big, with − / + beside it, quick picks and a slider underneath.
@@ -57,8 +58,8 @@ interface DialProps {
 }
 function Dial({ label, value, unit, fmt, min, max, step, quick, quickLabel, onSet }: DialProps) {
   const [draft, setDraft] = useState<number | null>(null);       // value picked here, not yet confirmed
-  const draftTimer = useRef<ReturnType<typeof setTimeout>>();
-  const send = useThrottled(onSet);
+  const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { send, dropPending } = useThrottled(onSet);
   // the logger confirmed it: drop the draft (adjusted while rendering)
   if (draft !== null && Math.abs(draft - value) < step / 2) setDraft(null);
   // set from the handlers; the logger may round or refuse, so show its value again after a while
@@ -70,7 +71,7 @@ function Dial({ label, value, unit, fmt, min, max, step, quick, quickLabel, onSe
   const v = draft ?? value;
   const nudge = (d: number) => { const n = Math.min(max, Math.max(min, v + d)); pick(n); onSet(n); };
   return (
-    <div className="dial">
+    <div className="dial" ref={dropPending}>
       <div className="dial-now">
         <button className="nudge" onClick={() => nudge(-step)} disabled={v <= min} aria-label={`${label} down`}>−</button>
         <output className="dial-value" aria-live="polite" aria-label={label}>{fmt(v)}<span className="unit">{unit}</span></output>
@@ -114,9 +115,9 @@ export function ClimbBand({ ctl, ftp, follow }: { ctl: ControlStatus; ftp: numbe
         {ctl.msg && <span className="climb-msg" role="alert">{ctl.msg}</span>}
       </div>
       {on && (erg
-        ? <Dial label="Target power" value={ctl.power_w} unit="W" fmt={w => Math.round(w)} min={lo} max={Math.min(hi, 600)}
+        ? <Dial key="erg" label="Target power" value={ctl.power_w} unit="W" fmt={w => Math.round(w)} min={lo} max={Math.min(hi, 600)}
                 step={5} quick={ergQuick} quickLabel={w => `${w} W`} onSet={sendPower} />
-        : <Dial label="Grade" value={ctl.grade} unit="%" fmt={fmtGrade} min={GRADE_MIN} max={GRADE_MAX}
+        : <Dial key="grade" label="Grade" value={ctl.grade} unit="%" fmt={fmtGrade} min={GRADE_MIN} max={GRADE_MAX}
                 step={GRADE_STEP} quick={QUICK} quickLabel={g => `${g} %`} onSet={sendGrade} />)}
       {on && !erg && ctl.state !== 'unsupported' && <ClimbFeel sim={ctl.sim} />}
       {on && <p className="climb-foot">
@@ -155,12 +156,12 @@ export function useWorkoutControl({ ctl, at, recording, road = null }: { ctl: Co
   if (freed && (!recording || !ctl || !ctl.enabled)) setFreed(false);
   const cmd = workoutCommand(ctl, at, recording, freed, road);
   const key = cmd ? cmd.key : null;
-  const send = useEvent(() => {
+  const send = useEffectEvent(() => {
     if (!cmd) return;
     cmd.send();
     if (cmd.freed !== undefined) setFreed(cmd.freed);
   });
-  useEffect(() => { if (key) send(); }, [key, send]);
+  useEffect(() => { if (key) send(); }, [key]);
 }
 
 // + / − keys: grade ±0.5 % (or ERG ±5 W) while control is on. Called from the app's key listener.

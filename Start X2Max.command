@@ -1,7 +1,7 @@
 #!/bin/bash
 # Double-click this file in Finder to start the X2Max logger and open the dashboard.
 # It gets the latest code, installs what's needed and picks a free port (scripts/start.sh).
-# Pick the trainer and heart-rate device on the dashboard (click the status pills at the top).
+# The dashboard opens in Chrome or Edge. Press Connect trainer there and keep the tab open while you ride.
 # To stop: Settings > Stop logger, or close this window. A ride in progress is saved either way.
 #
 # Options go here, e.g. EXTRA_ARGS="--phone" to also open the dashboard on your phone
