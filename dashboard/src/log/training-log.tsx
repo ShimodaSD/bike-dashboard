@@ -1,6 +1,9 @@
 // Training log on the Past rides page: today's fitness, fatigue and form, the last 90 days, the
-// power curve, and which FTP older rides are measured against. The numbers come from load.ts.
+// efficiency trend, the power curve, and which FTP older rides are measured against. The numbers
+// come from load.ts and efficiency.ts.
 import { useState } from 'react';
+import type { EfTrend } from './efficiency';
+import { Efficiency } from './efficiency-chart';
 import { LoadChart } from './load-chart';
 import { formWords, ftpHint, type CurvePoint, type Day, type FtpSource } from './load';
 
@@ -9,12 +12,12 @@ const signed = (v: number) => (r0(v) > 0 ? `+${r0(v)}` : r0(v) < 0 ? `−${Math.
 const fmtShort = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
 export interface TrainingLogProps {
-  days: Day[]; curve: CurvePoint[]; ftp: number; setFtp: (v: number) => void;
+  days: Day[]; efficiency: EfTrend; curve: CurvePoint[]; ftp: number; setFtp: (v: number) => void;
   src: FtpSource; setSrc: (v: FtpSource) => void; estimated: number;
   note?: string | null;                            // Garmin couldn't be read, etc.
 }
 
-export function TrainingLog({ days, curve, ftp, setFtp, src, setSrc, estimated, note }: TrainingLogProps) {
+export function TrainingLog({ days, efficiency, curve, ftp, setFtp, src, setSrc, estimated, note }: TrainingLogProps) {
   const today = days[days.length - 1];
   const words = today ? formWords(today.form, today.fitness) : formWords(0, 0);
   const hint = ftpHint(curve, ftp);
@@ -34,6 +37,8 @@ export function TrainingLog({ days, curve, ftp, setFtp, src, setSrc, estimated, 
       <p className="help">Fitness is your training load over about six weeks, fatigue over the last week, and form is
         yesterday&apos;s fitness minus fatigue. Load counts every ride here and on Garmin: from power and FTP, else heart rate.</p>
       {note && <p className="note">{note}</p>}
+
+      <Efficiency trend={efficiency} />
 
       <h4>Power curve</h4>
       {anyCurve ? <>
