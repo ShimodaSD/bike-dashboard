@@ -24,11 +24,16 @@ vi.mock('../../src/route/presets.json', async () => {
 
 const posted = () => vi.mocked(fetch).mock.calls.map(c => c[0]);
 
-// Press a tab in the page bar; jsdom moves the hash like a browser.
-async function openPage(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await user.click(within(screen.getByRole('navigation', { name: 'Pages' })).getByRole('link', { name: new RegExp(`^${name}`) }));
+// Follow a link to a page: like a browser, jsdom moves the hash a moment after the click.
+async function follow(user: ReturnType<typeof userEvent.setup>, link: HTMLElement) {
+  const href = link.getAttribute('href'), hash = href === '#' ? '' : href;
+  await user.click(link);
+  while (window.location.hash !== hash) await new Promise(ok => setImmediate(ok));
   await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
 }
+// Press a tab in the page bar.
+const openPage = (user: ReturnType<typeof userEvent.setup>, name: string) =>
+  follow(user, within(screen.getByRole('navigation', { name: 'Pages' })).getByRole('link', { name: new RegExp(`^${name}`) }));
 
 async function renderApp(st: Status = status(), history = ride([])) {
   vi.resetModules();                                // fresh feed and settings stores
@@ -773,8 +778,7 @@ describe('connection', () => {
   it('the logo goes back to Live', async () => {
     const user = await renderApp();
     await openPage(user, 'Settings');
-    await user.click(screen.getByRole('link', { name: /go to Live/ }));
-    await act(async () => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    await follow(user, screen.getByRole('link', { name: /go to Live/ }));
     expect(screen.getByTestId('charts')).toBeInTheDocument();
   });
 
