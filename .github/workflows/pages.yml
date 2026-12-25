@@ -9,10 +9,9 @@ on:
     paths: ['dashboard/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
+# The build runs npm packages, so it can only read; publishing is the deploy job's alone.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -21,6 +20,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read                           # configure-pages reads the site's settings
     defaults:
       run:
         working-directory: dashboard
@@ -46,6 +48,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

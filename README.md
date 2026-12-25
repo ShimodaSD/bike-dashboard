@@ -378,13 +378,15 @@ that has Bluetooth the engine tab: its `engine` event carries the saved settings
 The engine tab sends what happens with `POST /engine/push` (`init`, `sample`, `laps`, `status`, `live`,
 `preview`, `raw`, `save`, `reply`) and the finished file with `POST /engine/fit`. The logger writes it to
 disk and passes it on to the other screens, in the shapes of `src/types/feed.ts`. If a second is missing
-it answers 409 and the tab sends the whole ride. A button pressed on another screen (`POST /start`,
+it answers 409 and the tab sends the whole ride; if the disk is full it answers 507 and the tab tries again. A button pressed on another screen (`POST /start`,
 `/finish`, `/lap`, `/pause`, `/control/...`, `/workout`, `/ftp-test/...`, `/devices/off`, ...) reaches
 the engine tab as a `command` event; with no engine tab the answer is 503.
 
 The logger itself answers `GET /ride.fit`, `/log`, `/log/ride.csv?id=..`, `/log/garmin`, the coach and music
-requests and `POST /quit`. POSTs from other sites are refused (the Origin must match, and the Host must be
-localhost, an IP address or a `.local` name), and only a tab on this computer can be the engine tab.
+requests and `POST /quit`. Requests from other sites are refused (the Origin must match, and the Host must
+be localhost or an IP address; other devices, which need the key, can also use a `.local` name), no site can
+show the dashboard in a frame, and only a tab on this computer can be the engine tab. A request has 10 s to
+arrive, and other devices can keep 30 connections open each, 100 in all.
 
 ## Testing
 
