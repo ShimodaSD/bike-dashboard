@@ -15,6 +15,7 @@ import type { FtpResult } from '../types/feed';
 export interface LogRide {                       // a ride recorded on this computer (logger/training_log.py)
   id: string; start: string | null; secs: number; moving: number; km: number; kj: number;
   avg_w: number | null; np_w: number | null; max_w: number | null; avg_hr: number | null; max_hr: number | null;
+  hr_secs?: number;                              // seconds with a heart rate
   best: Record<string, number>; ftp_w: number | null; kg: number | null;
   workout?: string | null;                       // the workout it followed, saved at Start (Stats page)
 }
@@ -42,7 +43,7 @@ export interface Entry {
 // ------------------------------------------------------------------ days
 const pad = (n: number) => String(n).padStart(2, '0');
 export const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;   // local day
-const addDays = (day: string, n: number) => {
+export const addDays = (day: string, n: number) => {
   const [y, m, d] = day.split('-').map(Number);
   return dayOf(new Date(y, m - 1, d + n));
 };

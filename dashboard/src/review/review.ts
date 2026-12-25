@@ -49,9 +49,9 @@ export interface Review {
 }
 
 export const MIN_REVIEW_S = 5 * 60;    // shorter than this: too little to say much
-const DECOUPLE_MIN_S = 20 * 60;        // decoupling needs a reasonably long steady stretch
+export const STEADY_MIN_S = 20 * 60;   // decoupling needs a reasonably long steady stretch (also log/efficiency.ts)
 const DECOUPLE_SKIP_S = 5 * 60;        // leave out the warm-up, while heart rate is still rising
-const STEADY_VI = 1.1;                 // above this the ride is too surgy for Pw:HR to mean much
+export const STEADY_VI = 1.1;                 // above this the ride is too surgy for Pw:HR to mean much
 const GRACE_S = 10;                    // seconds at the start of a step to reach the new target
 const MISS_PCT = 70;
 
@@ -124,7 +124,7 @@ export function reviewRide({ hist, ftp, workout, woStart = 0, ftpTest = false, s
   let decoupling: number | null = null, ef: number | null = null;
   const withHr = hist.filter(s => s.heart_rate_bpm != null && s.heart_rate_bpm > 0 && (s.power_w || 0) > 0);
   if (st.np && st.avgHr && withHr.length > 0.8 * st.moving) ef = st.np / st.avgHr;
-  const body = withHr.length > DECOUPLE_SKIP_S + DECOUPLE_MIN_S ? withHr.slice(DECOUPLE_SKIP_S) : null;
+  const body = withHr.length > DECOUPLE_SKIP_S + STEADY_MIN_S ? withHr.slice(DECOUPLE_SKIP_S) : null;
   const steady = VI !== null && VI <= STEADY_VI && !hasIntervals(workout);
   if (body && withHr.length > 0.8 * st.moving) {
     const half = Math.floor(body.length / 2);
@@ -153,7 +153,7 @@ export function reviewRide({ hist, ftp, workout, woStart = 0, ftpTest = false, s
   }
 
   // ---- pacing: power held in the second half (free rides without heart rate)
-  if (!workout && !ftpTest && decoupling === null && st.moving >= DECOUPLE_MIN_S) {
+  if (!workout && !ftpTest && decoupling === null && st.moving >= STEADY_MIN_S) {
     const mv = hist.filter(s => (s.power_w || 0) > 0 || (s.cadence_rpm || 0) > 0);
     const half = Math.floor(mv.length / 2);
     const avg = (a: Sample[]) => a.reduce((t, s) => t + (s.power_w || 0), 0) / (a.length || 1);

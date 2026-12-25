@@ -58,6 +58,19 @@ class TestSummary:
         assert s["ftp_w"] == 250 and s["kg"] == 72.5 and s["avg_hr"] == 140
         assert s["start"] == T0.isoformat(timespec="seconds")
 
+    def test_counts_the_seconds_with_a_heart_rate(self, tmp_path):
+        """The efficiency trend leaves out a ride whose strap dropped out."""
+        path = write_ride(str(tmp_path), "x2max_1", [200] * 900, hr=140)
+        assert tlog.summarize(path)["hr_secs"] == 900
+        with open(path, newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        with open(path, "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=ride_files.CSV_FIELDS)
+            w.writeheader()
+            w.writerows({**r, "heart_rate_bpm": r["heart_rate_bpm"] if i < 300 else ""} for i, r in enumerate(rows))
+        s = tlog.summarize(path)
+        assert s["hr_secs"] == 300 and s["avg_hr"] == 140
+
     def test_short_rides_and_no_power(self, tmp_path):
         assert tlog.summarize(write_ride(str(tmp_path), "a", [200] * 100)) is None
         s = tlog.summarize(write_ride(str(tmp_path), "b", [0] * 600, hr=120))
@@ -76,6 +89,18 @@ class TestLog:
         again = tlog.TrainingLog(rides, cache)                 # from the cache, without reading the CSVs
         again.cache["x2max_1/session_1hz.csv"]["ride"]["avg_w"] = 999
         assert {r["avg_w"] for r in again.rides()} >= {999}
+
+    def test_summaries_from_an_older_logger_are_read_again(self, tmp_path):
+        rides, cache = str(tmp_path / "rides"), str(tmp_path / "c.json")
+        write_ride(rides, "x2max_1", [180] * 600, hr=130)
+        tlog.TrainingLog(rides, cache).rides()
+        with open(cache) as fh:
+            data = json.load(fh)
+        data["version"] = 1
+        del data["rides"]["x2max_1/session_1hz.csv"]["ride"]["hr_secs"]
+        with open(cache, "w") as fh:
+            json.dump(data, fh)
+        assert tlog.TrainingLog(rides, cache).rides()[0]["hr_secs"] == 600
 
     def test_rereads_a_changed_ride_and_drops_a_deleted_one(self, tmp_path):
         rides, cache = str(tmp_path / "rides"), str(tmp_path / "c.json")
