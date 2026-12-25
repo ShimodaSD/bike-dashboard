@@ -10,17 +10,16 @@ Not sent: the raw recording, files, your name or location.
 Needs ANTHROPIC_API_KEY in .env (see env.py). Garmin context needs GARMIN_API_KEY
 (garmin_rides.py); without it the evaluation covers this ride only.
 """
+import importlib.util
 import json
 import os
 from datetime import datetime
 
-try:
-    import anthropic
-except ImportError:                       # optional: the logger runs without it
-    anthropic = None
-
 from garmin_rides import GarminError, GarminRides, same_ride
 
+# Optional: the logger runs without it. Imported when a review is asked for (in the review's own
+# thread): it takes half a second, which every start of the logger would pay.
+HAVE_ANTHROPIC = importlib.util.find_spec("anthropic") is not None
 MODEL = "claude-opus-5-5"
 MAX_SUMMARY_BYTES = 60_000                # a summary is ~5 KB; refuse anything far bigger
 
@@ -87,17 +86,18 @@ class Coach:
         self._client = client
 
     def available(self):
-        return anthropic is not None and bool(os.environ.get("ANTHROPIC_API_KEY") or self._client)
+        return HAVE_ANTHROPIC and bool(os.environ.get("ANTHROPIC_API_KEY") or self._client)
 
     def status(self):
         return {"claude": self.available(), "garmin": self.garmin.configured(), "model": MODEL}
 
     def client(self):
         if self._client is None:
-            if anthropic is None:
+            if not HAVE_ANTHROPIC:
                 raise CoachError("The anthropic package is missing: run uv sync.")
             if not os.environ.get("ANTHROPIC_API_KEY"):
                 raise CoachError("Add ANTHROPIC_API_KEY to the .env file, then restart the logger.")
+            import anthropic
             self._client = anthropic.Anthropic()
         return self._client
 
@@ -120,6 +120,7 @@ class Coach:
         if not isinstance(payload, dict) or not isinstance(payload.get("ride"), dict):
             raise CoachError("No ride to evaluate.")
         client = self.client()
+        import anthropic                          # its errors, below
         garmin, note = self.garmin_context(payload["ride"].get("start"))
         log = payload.get("training_log") if isinstance(payload.get("training_log"), dict) else None
         data = {"ride": payload["ride"], "local_review": payload.get("local_review"), "garmin": garmin,

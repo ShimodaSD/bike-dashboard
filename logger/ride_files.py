@@ -6,8 +6,10 @@
   rides/<run>/raw_packets.csv     every Bluetooth packet as raw hex
 
 A second is on disk as soon as the browser sent it. sync() takes the ride so far and only adds what
-is missing, so a push sent twice, a reloaded tab or a restarted logger can't repeat or lose seconds.
+is missing, so a push sent twice, a reloaded tab, a restarted logger or a disk that was full for a
+while can't repeat or lose seconds.
 """
+import contextlib
 import csv
 import json
 import os
@@ -53,10 +55,19 @@ class RideFiles:
                 self.writer = csv.DictWriter(self.fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
                 if new:
                     self.writer.writeheader()
-            for s in history[self.rows:]:
-                self.writer.writerow({**s, "weight_kg": ride.get("kg"), "ftp_w": ride.get("ftp")})
+            size = os.fstat(self.fh.fileno()).st_size
+            try:
+                for s in history[self.rows:]:
+                    self.writer.writerow({**s, "weight_kg": ride.get("kg"), "ftp_w": ride.get("ftp")})
+                self.fh.flush()
+            except OSError:                      # disk full: back to the last whole second, the next sync() adds the rest
+                with contextlib.suppress(OSError):
+                    self.fh.close()
+                self.fh = self.writer = None
+                with contextlib.suppress(OSError):
+                    os.truncate(self.csv_path, size)
+                raise
             self.rows = len(history)
-            self.fh.flush()
         if ride.get("state") == "recording":
             self.fit_path = None                 # resumed: Finish sends a new one
             self._sync_workout(status)
@@ -120,9 +131,14 @@ class RideFiles:
         if not FIT_NAME.fullmatch(name or "") or data[8:12] != b".FIT" or not self.csv_path:
             raise ValueError("not a ride's .FIT")
         path = os.path.join(os.path.dirname(self.csv_path), name)
-        with open(path + ".tmp", "wb") as fh:
-            fh.write(data)
-        os.replace(path + ".tmp", path)
+        try:
+            with open(path + ".tmp", "wb") as fh:
+                fh.write(data)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.remove(path + ".tmp")
+            raise
         self.fit_path = path
         print(f"Saved {path}")
 
@@ -134,9 +150,15 @@ class RideFiles:
             self.raw_writer = csv.writer(self.raw_fh)
             if self.raw_fh.tell() == 0:
                 self.raw_writer.writerow(RAW_FIELDS)
-        for ts, svc, char, data in rows:
-            self.raw_writer.writerow([ts, svc, char, len(data) // 2, data])
-        self.raw_fh.flush()
+        try:
+            for ts, svc, char, data in rows:
+                self.raw_writer.writerow([ts, svc, char, len(data) // 2, data])
+            self.raw_fh.flush()
+        except OSError:                          # what is left unwritten would fail again in close()
+            with contextlib.suppress(OSError):
+                self.raw_fh.close()
+            self.raw_fh = None
+            raise
 
     def close(self):
         self._close_csv()

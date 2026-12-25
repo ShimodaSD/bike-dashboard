@@ -26,6 +26,15 @@ export interface FeedSnapshot {
   recent: RecentPower[];
 }
 
+// A status event carries everything (the loaded workout, FTP results, devices ...) even when only the
+// grade changed. Parts that say the same as before keep their old object, so what is memoized on them
+// (the charts) isn't drawn again.
+export function keepSame(prev: Partial<Status>, next: Status): Status {
+  const out = { ...next } as Record<string, unknown>, old = prev as Record<string, unknown>;
+  for (const k in out) if (JSON.stringify(out[k]) === JSON.stringify(old[k])) out[k] = old[k];
+  return out as unknown as Status;
+}
+
 function createFeed() {
   const hist: Sample[] = [], recent: RecentPower[] = [];
   let snap: FeedSnapshot = { hist, laps: [0], status: {}, online: true, version: 0, preview: null, now: null, recent };
@@ -45,7 +54,7 @@ function createFeed() {
       init: d => {
         keepRideWorkout(d.status);
         hist.length = 0; hist.push(...d.history);
-        set({ laps: d.laps, status: d.status, online: true, version: snap.version + 1 });
+        set({ laps: d.laps, status: keepSame(snap.status, d.status), online: true, version: snap.version + 1 });
       },
       sample: s => {
         if (s.t === hist.length) { hist.push(s); set({ version: snap.version + 1 }); }
@@ -53,7 +62,7 @@ function createFeed() {
       },
       preview: p => set({ preview: p }),
       laps: laps => set({ laps, version: snap.version + 1 }),
-      status: status => { keepRideWorkout(status); set({ status }); },
+      status: status => { keepRideWorkout(status); set({ status: keepSame(snap.status, status) }); },
       error: () => { if (snap.online) set({ online: false }); },
     });
   }

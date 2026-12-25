@@ -83,12 +83,48 @@ class TestOriginProtection:
         run(hub, steps)
         assert tab.asked == []
 
-    @pytest.mark.parametrize("host", ["localhost", "192.168.1.20", "mac-mini.local", "[::1]"])
-    def test_phone_on_the_wifi_is_accepted(self, hub, tab, host):
+    @pytest.mark.parametrize("host", ["localhost", "192.168.1.20", "[::1]"])
+    def test_this_computers_browser_is_accepted(self, hub, tab, host):
         async def steps(port):
             h = f"{host}:{port}"
             code, _, _ = await request(port, "POST", "/start", {"Host": h, "Origin": f"http://{h}"})
             assert code == 200
+        run(hub, steps)
+
+    @pytest.mark.parametrize("name", ["evil.local", "this-mac", "this-mac.local"])
+    def test_names_the_wifi_can_hand_out_are_refused_on_this_computer(self, hub, tab, monkeypatch, name):
+        """Its own browser needs no key, and anyone on the Wi-Fi can answer for evil.local or, over DHCP,
+        name this computer: then rebind that name to 127.0.0.1."""
+        monkeypatch.setattr(web_access.socket, "gethostname", lambda: "this-mac")
+        hub.token = TOKEN
+
+        async def steps(port):
+            h = f"{name}:{port}"
+            for method, path in (("POST", "/start"), ("POST", "/control/power?w=1000"), ("GET", "/log"), ("GET", "/")):
+                assert (await request(port, method, path, {"Host": h, "Origin": f"http://{h}"}))[0] == 403, path
+        run(hub, steps)
+        assert tab.asked == []
+
+    @pytest.mark.parametrize("site", ["cross-site", "same-site"])
+    def test_other_sites_cannot_make_the_browser_read(self, hub, site):
+        """<img src="http://localhost:8000/log/garmin?refresh=1"> on any website would call Garmin, and one
+        of /events?engine=1 would be the engine tab, so the real one couldn't run the ride."""
+        async def steps(port):
+            hdr = {"Sec-Fetch-Site": site, "Sec-Fetch-Mode": "no-cors"}
+            for path in ("/log/garmin?refresh=1", "/garmin/activity.fit?id=1", "/ride.fit", "/events?id=x&engine=1&bt=1"):
+                assert (await request(port, "GET", path, hdr))[0] == 403, path
+            assert hub.owner is None
+            assert (await request(port, "GET", "/", hdr))[0] == 200            # a link to the dashboard
+            for own in ("same-origin", "none"):
+                assert (await request(port, "GET", "/ride.fit", {"Sec-Fetch-Site": own}))[0] == 409
+        run(hub, steps)
+
+    def test_no_site_can_frame_the_dashboard(self, hub):
+        async def steps(port):
+            for path, host in (("/", None), ("/nope", None), ("/", "evil.example")):
+                _, hdr, _ = await request(port, "GET", path, {"Host": host} if host else {})
+                assert hdr["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in hdr["content-security-policy"]
+                assert hdr["x-content-type-options"] == "nosniff"
         run(hub, steps)
 
     def test_get_page_works_from_anywhere(self, hub, tab):
@@ -314,6 +350,15 @@ class TestPhoneKey:
         run(phone, steps)
         assert tab.asked == [("/start", "")]
 
+    def test_phone_can_use_the_macs_local_name(self, phone, tab):
+        async def steps(port):
+            h = f"mac-mini.local:{port}"
+            hdr = {"Host": h, "Origin": f"http://{h}"}
+            assert (await request(port, "POST", "/start", hdr))[0] == 401
+            assert (await request(port, "POST", "/start", {**hdr, "Cookie": f"x2max_k={TOKEN}"}))[0] == 200
+        run(phone, steps)
+        assert tab.asked == [("/start", "")]
+
     def test_this_computer_needs_no_key(self, hub, tab):
         hub.token = TOKEN                                   # real peer check: the test connects from 127.0.0.1
         async def steps(port):
@@ -344,6 +389,70 @@ class TestLimits:
                 w.close()
             return code
         assert run(hub, steps) == 503
+
+    @pytest.mark.parametrize("sent", ["", "GET / HTTP/1.1\r\nHost: localhost\r\n",
+                                      "POST /workout HTTP/1.1\r\nHost: localhost\r\nContent-Length: 9\r\n\r\n",
+                                      "POST /engine/push?id=tab1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 9\r\n\r\n"])
+    def test_a_request_that_never_finishes_is_closed(self, hub, tab, monkeypatch, sent):
+        monkeypatch.setattr(web_server, "REQUEST_TIMEOUT", 0.1)
+
+        async def steps(port):
+            r, w = await asyncio.open_connection("127.0.0.1", port)
+            w.write(sent.encode())
+            assert await asyncio.wait_for(r.read(), 2) == b""
+            w.close()
+        run(hub, steps)
+
+    def test_an_open_event_stream_outlives_the_request_timeout(self, hub, monkeypatch):
+        monkeypatch.setattr(web_server, "REQUEST_TIMEOUT", 0.1)
+
+        async def steps(port):
+            r, w = await open_events(port)
+            assert [(await next_event(r))[0] for _ in range(2)] == ["engine", "init"]
+            await asyncio.sleep(0.3)
+            hub.broadcast("live", {"power_w": 222})
+            assert (await next_event(r))[0] == "live"
+            w.close()
+        run(hub, steps)
+
+    def test_other_devices_cannot_use_up_the_connections(self, phone, monkeypatch):
+        monkeypatch.setattr(web_server, "MAX_PER_DEVICE", 5)
+
+        async def steps(port):
+            idle = [await asyncio.open_connection("127.0.0.1", port) for _ in range(5)]
+            await asyncio.sleep(0.05)
+            r, w = await asyncio.open_connection("127.0.0.1", port)
+            assert await asyncio.wait_for(r.read(), 1) == b""                  # that device is turned away
+            w.close()
+            monkeypatch.setattr(web_server, "peer_is_loopback", lambda _w: True)
+            assert (await request(port, "GET", "/"))[0] == 200                 # this computer never is
+            for _, w in idle:
+                w.close()
+            await asyncio.sleep(0.05)
+            assert not phone.remote                                            # and they are given back
+        run(phone, steps)
+
+    def test_overlapping_ask_claude_requests_pay_for_one_call(self, hub):
+        paid = []
+
+        class SlowCoach:
+            def evaluate(self, payload):
+                paid.append(1)
+                time.sleep(0.2)
+                return {"review": {}}
+        hub.coach = SlowCoach()
+
+        async def steps(port):
+            conns = [await asyncio.open_connection("127.0.0.1", port) for _ in range(8)]
+            for _, w in conns:                               # all waiting for their body at the same time
+                w.write(f"POST /coach HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Length: 2\r\n\r\n".encode())
+            await asyncio.sleep(0.05)
+            for _, w in conns:
+                w.write(b"{}")
+            answers = [(await r.read()).split()[1] for r, _ in conns]
+            assert sorted(answers) == [b"200"] + [b"429"] * 7
+        run(hub, steps)
+        assert len(paid) == len(hub.coach_calls) == 1
 
     def test_ask_claude_is_rate_limited(self, hub, monkeypatch):
         class SlowCoach:

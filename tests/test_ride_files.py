@@ -2,6 +2,7 @@
 import csv
 import json
 import os
+import resource
 
 import pytest
 
@@ -144,3 +145,51 @@ def test_raw_packets(hub, e):
     hub.push([["raw", [["2026-03-01T09:00:00.123Z", "1826", "2ad2", "4402c409"]]]])
     (row,) = rows(os.path.join(hub.files.out_dir, "raw_packets.csv"))
     assert row["length"] == "4" and row["hex"] == "4402c409" and RUN in hub.files.out_dir
+
+
+@pytest.fixture
+def full_disk():
+    """full_disk(n): from now on no file can grow past n bytes (a real write error); full_disk(): space again."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+
+    def limit(n=soft):
+        resource.setrlimit(resource.RLIMIT_FSIZE, (n, hard))
+    yield limit
+    limit()
+
+
+class TestFullDisk:
+    def test_every_second_is_there_once_there_is_space_again(self, hub, e, full_disk):
+        e.start_ride()
+        e.seconds(5)
+        full_disk(os.path.getsize(hub.files.csv_path) + 100)         # room for a second and a bit
+        failed = 0
+        for _ in range(20):
+            try:
+                e.seconds(1)
+            except OSError:
+                failed += 1
+        assert failed == 19
+        with open(hub.files.csv_path) as fh:
+            assert fh.read().endswith("\n")                           # no half-written second
+        with pytest.raises(OSError):
+            e.ride(state="finished")                                 # the tab tries again ...
+        full_disk()
+        e.ride(state="finished")                                     # ... until it works
+        assert [r["t"] for r in rows(hub.files.csv_path)] == [str(t) for t in range(25)]
+
+    def test_fit_that_does_not_fit_leaves_nothing_behind(self, hub, e, full_disk):
+        name = "ride_20260301_090000.fit"
+        e.start_ride()
+        e.seconds(2)
+        e.ride(state="finished", fit=name)
+        full_disk(1000)
+        with pytest.raises(OSError):
+            hub.files.save_fit(name, FIT + bytes(5000))
+        assert folder(hub) == ["session_1hz.csv"] and hub.files.fit_path is None
+
+    def test_the_logger_still_stops_cleanly(self, hub, e, full_disk):
+        full_disk(200)
+        with pytest.raises(OSError):
+            hub.push([["raw", [["2026-03-01T09:00:00Z", "1826", "2ad2", "00" * 200]]]])
+        hub.files.close()

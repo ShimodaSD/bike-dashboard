@@ -60,11 +60,14 @@ def cookie(headers, name):
     return None
 
 
-def is_local_host(host_header):
+def is_local_host(host_header, loopback=False):
     """True when the Host header names this computer the way a rider reaches it: localhost,
     an IP address (phone on the Wi-Fi), the computer's name or its .local name. A page on
     another site that makes its own name resolve to 127.0.0.1 (DNS rebinding) sends its own
-    name here, so its POSTs are refused even though its Origin matches that Host."""
+    name here, so its POSTs are refused even though its Origin matches that Host.
+    loopback: the request comes from this computer's own browser, which needs no key. Anyone on the
+    Wi-Fi can answer for a .local name (evil.local) and the network can even hand out this computer's
+    name (DHCP), so names other than localhost don't count there."""
     host = urllib.parse.urlsplit("//" + (host_header or "")).hostname
     if not host:
         return False
@@ -73,5 +76,6 @@ def is_local_host(host_header):
         return True
     except ValueError:
         pass
-    me = socket.gethostname().lower().removesuffix(".local")
-    return host in ("localhost", me) or host.endswith(".localhost") or host.endswith(".local")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    return not loopback and (host.endswith(".local") or host == socket.gethostname().lower())
