@@ -31,7 +31,7 @@ def dashboard_page():
         _page.update(key=(st.st_mtime_ns, st.st_size), raw=raw, gz=gzip.compress(raw, 6, mtime=0))
     return _page["raw"], _page["gz"]
 
-MAX_COACH_BODY = 200_000                    # bytes: a ride summary is ~5 KB
+MAX_COACH_BODY = 200_000                    # bytes: a ride summary is ~5 KB, a plan's training log ~10 KB
 MAX_HEADERS = 64                            # header lines in one request (a browser sends ~15)
 MAX_CLIENTS = 20                            # open /events streams (dashboard tabs, phones, pop-outs)
 MAX_PUSH = 64_000_000                       # bytes: a 10-hour ride sent again in one piece is ~8 MB
@@ -177,16 +177,16 @@ async def handle_http(reader, writer, hub: Hub):
             print("Stop pressed on the dashboard")
             hub.quit()
             body, ctype, code = b"ok", "text/plain", "200 OK"
-        elif path == "/coach" and method == "POST" and hub.coach:
-            # Ask Claude to evaluate a ride: JSON body from the dashboard, JSON answer.
+        elif path in ("/coach", "/coach/plan") and method == "POST" and hub.coach:
+            # Ask Claude to evaluate a ride, or to plan training: JSON body from the dashboard, JSON answer.
             # One at a time and COACH_PER_HOUR an hour: each call is paid for with the API key.
             now = time.monotonic()
             hub.coach_calls = [t for t in hub.coach_calls if now - t < 3600]
             try:
                 if hub.coach_busy:
-                    result, code = {"error": "Claude is already reviewing a ride. Wait for that answer."}, "429 Too Many Requests"
+                    result, code = {"error": "Claude is already working on an answer. Wait for that one."}, "429 Too Many Requests"
                 elif len(hub.coach_calls) >= COACH_PER_HOUR:
-                    result, code = ({"error": f"That's {COACH_PER_HOUR} reviews in the last hour. Try again later."},
+                    result, code = ({"error": f"That's {COACH_PER_HOUR} questions to Claude in the last hour. Try again later."},
                                     "429 Too Many Requests")
                 else:
                     n = int(headers.get("content-length", "0"))
@@ -196,7 +196,8 @@ async def handle_http(reader, writer, hub: Hub):
                     hub.coach_busy = True
                     hub.coach_calls.append(now)
                     try:
-                        result, code = await asyncio.to_thread(hub.coach.evaluate, payload), "200 OK"
+                        ask = hub.coach.plan if path == "/coach/plan" else hub.coach.evaluate
+                        result, code = await asyncio.to_thread(ask, payload), "200 OK"
                     finally:
                         hub.coach_busy = False
             except CoachError as e:

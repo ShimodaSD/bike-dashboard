@@ -106,10 +106,10 @@ build_dashboard() {
 # Optional features and the .env key each one needs. Values are never printed.
 check_env() {
   local missing=()
-  has_key ANTHROPIC_API_KEY || missing+=("Ask Claude (ANTHROPIC_API_KEY)")
-  has_key GARMIN_API_KEY || missing+=("Garmin rides and context (GARMIN_API_KEY)")
+  has_key ANTHROPIC_API_KEY || missing+=("Ask Claude and the Plan page (ANTHROPIC_API_KEY)")
+  has_key GARMIN_API_KEY || missing+=("Garmin rides, sleep and HRV (GARMIN_API_KEY)")
   [ ${#missing[@]} -eq 0 ] && return 0
-  echo "Optional, off until the key is in .env:"
+  echo "Optional, off until the key is in .env (copy .env.example to make one):"
   printf '  %s\n' "${missing[@]}"
 }
 

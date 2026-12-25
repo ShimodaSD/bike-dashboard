@@ -748,8 +748,8 @@ button.primary kbd, button.start kbd { background: rgba(19, 23, 26, .12); border
   .tile { padding: 12px 14px; border-radius: 18px; }
   .strip { border-radius: 18px; }
   .nav ul { display: flex; padding: 3px; gap: 0; }
-  .nav a { padding: 0 6px; font-size: 13px; }
-  /* seven tabs in one row: the long labels shorten (the full one stays the link's name) */
+  .nav a { padding: 0 4px; font-size: 13px; }
+  /* eight tabs in one row: the long labels shorten (the full one stays the link's name) */
   .nav-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* ride buttons in a floating dock */
   .controls { left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 8px;
@@ -757,6 +757,8 @@ button.primary kbd, button.start kbd { background: rgba(19, 23, 26, .12); border
               box-shadow: 0 20px 40px -10px rgba(0, 0, 0, .8); }
   .wrap { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
+
+@media (max-width: 380px) { .nav a { padding: 0 2px; font-size: 12px; } }      /* all the tabs on a small phone too */
 
 /* ================= mini view (mini/mini.tsx): ride time, speed, HR and cadence in a small window
    of its own. A row of four numbers; two by two when the window is made taller. Sizes follow the
@@ -864,6 +866,51 @@ button.bl-template small { color: var(--text-muted); font-size: 12.5px; font-wei
 .bl-saved-name { color: var(--text-secondary); font-size: 14px; }
 .bl-saved-name b { color: var(--text-primary); font-weight: 600; }
 .bl-saved-act { margin-left: auto; display: inline-flex; gap: 4px; }
+
+/* ---------------- Plan page (plan/plan-page.tsx): today's numbers, the plan Claude wrote, the question */
+.plan-health { display: flex; flex-direction: column; gap: 10px; }
+.plan-health h3, .plan-card > h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.plan-card > h3 { font-size: 18px; scroll-margin-top: 12px; }
+.plan-card > h3:focus { outline: none; }                 /* focused by script when the plan arrives, not a control */
+.plan-health .help, .plan-card .help, .plan-card .note { margin: 0; }
+.plan-card { display: flex; flex-direction: column; gap: 12px; }
+.plan-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.plan-ready { padding: 4px 12px; border: 1px solid var(--rim); border-radius: 999px; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.plan-ready.normal, .plan-ready.hard { color: var(--done-text); }
+.plan-ready.easy, .plan-ready.rest { color: var(--warning); }
+.plan-headline { flex: 1 1 260px; margin: 0; font-size: 18px; font-weight: 650; line-height: 1.3; text-wrap: pretty; }
+.plan-text { margin: 0; max-width: 70ch; font-size: 14.5px; line-height: 1.5; color: var(--text-secondary); text-wrap: pretty; }
+.plan-sum { margin: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.plan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.plan-item { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 16px; background: var(--glass-2); }
+.plan-item.today { background: var(--glass-3); }
+.plan-item.past { opacity: .65; }
+.plan-when { font-size: 13px; color: var(--text-muted); }
+.plan-when b { color: var(--text-secondary); font-weight: 600; }
+.plan-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.plan-name h4 { margin: 0; font-size: 16px; font-weight: 650; }
+.plan-effort { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.plan-effort::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--z1); }
+.plan-effort.easy::before { background: var(--z2); } .plan-effort.moderate::before { background: var(--z4); } .plan-effort.hard::before { background: var(--z6); }
+.plan-nums { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.plan-item .bl-preview { margin: 4px 0 0; }
+.plan-steps { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.plan-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 4px; }
+.plan-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.plan-form legend { padding: 0; }
+.plan-form .seg { margin-left: 0; }
+.plan-form .seg button.on { background: var(--accent); color: var(--on-accent); }
+.plan-form select { width: 100%; max-width: 320px; }
+.settings label.plan-day:not(.btn) { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); margin: 0; padding: 0 14px 0 12px; cursor: pointer;
+                      border: 1px solid var(--rim); border-radius: 999px; background: var(--glass-2); font-size: 14px; font-weight: 500; color: var(--text-primary); }
+.settings .plan-day input { width: 18px; min-height: 0; height: 18px; margin: 0; accent-color: var(--accent); }
+.plan-form textarea { display: block; width: 100%; padding: 10px 14px; border: 1px solid var(--rim); border-radius: 12px; background: var(--glass-2);
+                      font: inherit; font-size: 14px; line-height: 1.45; color: var(--text-primary); resize: vertical; }
+.plan-form textarea::placeholder { color: var(--text-muted); }
+.plan-form label small { font-weight: 400; color: var(--text-muted); }
+.plan-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.plan-go .help { flex: 1 1 260px; margin: 0; }
+.plan-go .note.err { flex-basis: 100%; margin: 0; }
 /* More stats beside the tiles: a normal-height pill (stretched to tile height it read as a blank tile) */
 .stats:not(.more) .more-btn { align-self: center; }
 
@@ -884,7 +931,7 @@ h1, h2, h3, .page-head h2 { text-wrap: balance; }
    information (status dots, zone bars, chart keys) keep it; states shown by a fill get a system
    colour or a border instead. */
 @media (forced-colors: active) {
-  .dot, .nav-rec, .key, .zonebar span, .tiz .r .bar i, .hrz li, .bl-preview, .wo-profile { forced-color-adjust: none; }
+  .dot, .plan-effort::before, .nav-rec, .key, .zonebar span, .tiz .r .bar i, .hrz li, .bl-preview, .wo-profile { forced-color-adjust: none; }
   .zonebar span.on, .zonebar.hr span.on { outline: 2px solid CanvasText; outline-offset: 1px; }
   .nav a[aria-current=page] { border-bottom: 2px solid Highlight; }
   .seg button.on, .dial-quick button.on, .feel-quick.on, button.primary, a.btn.primary, button.start {

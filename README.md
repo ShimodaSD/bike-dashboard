@@ -9,6 +9,7 @@ keeps the Mac awake, holds the Claude and Garmin keys and shows the ride on your
 
 ```
 Start X2Max.command   double-click to start (macOS); Start X2Max demo.command: no trainer
+.env.example          the optional keys: copy it to .env and fill them in
 scripts/              start.sh: update, install, build if needed, then start the logger
 logger/               the helper next to the dashboard: no Bluetooth, no ride maths
                       thinkrider_logger.py: the script you run: options, start and stop
@@ -16,7 +17,7 @@ logger/               the helper next to the dashboard: no Bluetooth, no ride ma
                       ride_files.py: the files of each ride; settings_store.py: what's kept in config/
                       web_server.py: the dashboard page, its feed and commands; web_access.py: who may use it
                       browser.py: opens Chrome or Edge; keep_awake.py; paths.py: file locations; ports.py
-                      coach.py: Ask Claude; garmin_rides.py: Garmin Personal API; env.py: .env keys
+                      coach.py: Ask Claude and the Plan page's question; garmin_rides.py: Garmin Personal API; env.py: .env keys
                       training_log.py: one summary per ride in rides/, for the training log
 dashboard/            dashboard.html (built, served by the logger) and its React + TypeScript source in src/
   src/app.tsx         puts the pages together: the ride's state, start / lap / pause / finish, keys
@@ -33,6 +34,7 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   src/util/           ride maths: zones, NP, TSS, lap stats
   src/review/         Ride review, its summary for Claude and Ask Claude
   src/voice/          spoken cues: what to say when (cues.ts), the browser's voice (speak.ts), Settings › Voice
+  src/plan/           Plan page (#plan): today's or this week's training, written by Claude (coach.py)
   src/import/         reading ride files (.fit / .tcx / .gpx / CSV) for a review
   src/stats/          Stats page (#stats): every number of a ride and how precisely it followed its workout
   src/route/          Routes page (#route): a GPX route the trainer follows, its elevation profile and where you are
@@ -75,7 +77,7 @@ Each of these:
 2. **installs the Python packages** (`uv sync`),
 3. **rebuilds the dashboard** if you changed `dashboard/src` (with pnpm; `--rebuild` forces it),
 4. **tells you which optional features are off** because a key is missing from `.env`
-   ([Ask Claude and Garmin](#dashboard)),
+   ([Ask Claude, the Plan page and Garmin](#dashboard); `.env.example` is the file to copy),
 5. **starts the logger on a free port** and opens the dashboard in Chrome, or Edge if there is no
    Chrome (whatever your default browser is).
 
@@ -124,7 +126,7 @@ don't have this repo, such as a friend with a Tacx.
 Trainer control (climbs and ERG), workouts, the FTP test, laps, pause, heart-rate zones and the ride
 review work as on the Mac. FTP, weight, climb feel and FTP results are kept in that browser. The ride in
 progress is kept there too: if the tab closes mid-ride, it comes back finished, ready to resume or
-download. What needs the Mac isn't there: Ask Claude, Garmin rides and keeping the
+download. What needs the Mac isn't there: Ask Claude, the Plan page, Garmin rides and keeping the
 computer awake with `caffeinate` (the screen still stays on while the page is open).
 `?demo` at the end of the address rides a simulated trainer and watch.
 
@@ -267,15 +269,31 @@ up, and your training log (fitness, fatigue, form and the last six weeks of ride
 session. Nothing is sent until you press it. Each review is paid for with your API key, so the
 logger runs one at a time and at most 20 an hour. Set it up in a `.env` file in the repo root (gitignored):
 
+```bash
+cp .env.example .env              # then fill in the keys you have
 ```
-ANTHROPIC_API_KEY=sk-ant-...      # console.anthropic.com
-GARMIN_API_KEY=...                # optional: connect.garmin.com/app/settings/personalApiToken
-```
+
+- `ANTHROPIC_API_KEY`: from [console.anthropic.com](https://console.anthropic.com)
+- `GARMIN_API_KEY` (optional): from [connect.garmin.com](https://connect.garmin.com/app/settings/personalApiToken)
 
 Restart the logger after editing it. `uv run logger/garmin_rides.py` shows what Garmin returns. Keys: `S` start, `L` lap, `F` twice to
 finish, `Esc` closes Devices / Settings. FTP, weight, workout, CSV export and **Clear all
 data** (only between rides) are under **Settings**; **Clear** is also on Live, next to **Resume ride**, once a ride is finished (press it twice); FTP,
 weight and chart window are remembered in the browser.
+
+**Plan** (`#plan`, needs the `ANTHROPIC_API_KEY` above) asks Claude for **today's training or the rest of this
+week** (today to Sunday). Pick how long a ride may take, a goal and, for a week, the days you can ride, and
+add a note about how you feel. Claude gets your training log (fitness, fatigue, form, load per week and
+the last six weeks of rides), your FTP, FTP tests, best powers, weight and heart-rate zones and, with
+`GARMIN_API_KEY`, your Garmin activities and last week's sleep and HRV. Without Garmin a plan can't see
+sleep or HRV, and says so. Nothing is sent until you press the button, and plans count towards the
+same 20 questions an hour.
+
+The plan says how ready you are and why, then gives each day a session or rest. The dashboard checks every
+session (nothing above 200 % of FTP, the workout builder's limits) and works out its time and load itself.
+**Use this workout** loads it for the next ride, like a file; **Save for later** puts it under
+Training › Saved workouts, where you can edit it. The plan stays in the browser that asked for it. It can
+be wrong and is not medical advice.
 
 **Settings > Heart rate zones** sets zones in bpm, next to the power zones: 5 zones from max
 heart rate (60 / 70 / 80 / 90 %, as on a Garmin watch) or Joe Friel's 7 cycling zones from
@@ -382,7 +400,7 @@ it answers 409 and the tab sends the whole ride. A button pressed on another scr
 `/finish`, `/lap`, `/pause`, `/control/...`, `/workout`, `/ftp-test/...`, `/devices/off`, ...) reaches
 the engine tab as a `command` event; with no engine tab the answer is 503.
 
-The logger itself answers `GET /ride.fit`, `/log`, `/log/ride.csv?id=..`, `/log/garmin`, the coach and music
+The logger itself answers `GET /ride.fit`, `/log`, `/log/ride.csv?id=..`, `/log/garmin`, the coach (`/coach`, `/coach/plan`) and music
 requests and `POST /quit`. POSTs from other sites are refused (the Origin must match, and the Host must be
 localhost, an IP address or a `.local` name), and only a tab on this computer can be the engine tab.
 

@@ -160,8 +160,8 @@ function Editor({ ftp, editing: { draft }, msg, onChange, onSave, onClose }: Edi
   );
 }
 
-// The shape of the workout: one bar per step, as high as its power.
-function Preview({ draft, ftp, ok }: { draft: Draft; ftp: number; ok: boolean }) {
+// The shape of the workout: one bar per step, as high as its power. Also on the Plan page.
+export function Preview({ draft, ftp, ok }: { draft: Draft; ftp: number; ok: boolean }) {
   const valid = { ...draft, blocks: draft.blocks.filter(x => !blockProblem(x, draft.unit)) };
   const wo = toWorkout(valid);
   if (!wo.total) return null;

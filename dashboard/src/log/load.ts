@@ -42,7 +42,7 @@ export interface Entry {
 // ------------------------------------------------------------------ days
 const pad = (n: number) => String(n).padStart(2, '0');
 export const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;   // local day
-const addDays = (day: string, n: number) => {
+export const addDays = (day: string, n: number) => {
   const [y, m, d] = day.split('-').map(Number);
   return dayOf(new Date(y, m - 1, d + n));
 };

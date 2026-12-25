@@ -8,6 +8,21 @@ const r0 = (v: number) => Math.round(v);
 const signed = (v: number) => (r0(v) > 0 ? `+${r0(v)}` : r0(v) < 0 ? `−${Math.abs(r0(v))}` : '0');
 const fmtShort = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
+// Fitness, fatigue and form on one day, and what the form means. Also on the Plan page.
+export function TodayNumbers({ day }: { day: Day | undefined }) {
+  const words = day ? formWords(day.form, day.fitness) : formWords(0, 0);
+  return (
+    <div className={'tl-today ' + words.band}>
+      <dl>
+        <div><dt>Fitness</dt><dd>{day ? r0(day.fitness) : '–'}</dd></div>
+        <div><dt>Fatigue</dt><dd>{day ? r0(day.fatigue) : '–'}</dd></div>
+        <div><dt>Form</dt><dd>{day ? signed(day.form) : '–'}</dd></div>
+      </dl>
+      <p className="tl-words">{words.text}</p>
+    </div>
+  );
+}
+
 export interface TrainingLogProps {
   days: Day[]; curve: CurvePoint[]; ftp: number; setFtp: (v: number) => void;
   src: FtpSource; setSrc: (v: FtpSource) => void; estimated: number;
@@ -22,14 +37,7 @@ export function TrainingLog({ days, curve, ftp, setFtp, src, setSrc, estimated, 
   return (
     <section className="panel tlog" aria-labelledby="tlog-h">
       <h3 id="tlog-h">Training log</h3>
-      <div className={'tl-today ' + words.band}>
-        <dl>
-          <div><dt>Fitness</dt><dd>{today ? r0(today.fitness) : '–'}</dd></div>
-          <div><dt>Fatigue</dt><dd>{today ? r0(today.fatigue) : '–'}</dd></div>
-          <div><dt>Form</dt><dd>{today ? signed(today.form) : '–'}</dd></div>
-        </dl>
-        <p className="tl-words">{words.text}</p>
-      </div>
+      <TodayNumbers day={today} />
       {words.band !== 'none' && <LoadChart days={days} />}
       <p className="help">Fitness is your training load over about six weeks, fatigue over the last week, and form is
         yesterday&apos;s fitness minus fatigue. Load counts every ride here and on Garmin: from power and FTP, else heart rate.</p>
