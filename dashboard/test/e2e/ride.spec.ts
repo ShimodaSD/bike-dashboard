@@ -198,7 +198,7 @@ test('the layout fits the screen', async ({ page }) => {
 
 test('every page fits the screen, with all its tabs in view', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Pages' });
-  for (const name of ['Training', 'Routes', 'Stats', 'Past rides', 'Devices', 'Settings', 'Live']) {
+  for (const name of ['Training', 'Plan', 'Routes', 'Stats', 'Past rides', 'Devices', 'Settings', 'Live']) {
     await openPage(page, name);
     await expect(nav.getByRole('link', { name: new RegExp(`^${name}`) })).toHaveAttribute('aria-current', 'page');
     for (const tab of await nav.getByRole('link').all()) await expect(tab).toBeInViewport({ ratio: 1 });

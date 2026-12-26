@@ -16,7 +16,7 @@
 // rendering. Effects are kept for real outside systems only: feeding the uPlot charts, document key
 // handling, the ride state on <html>, and the trainer / audio.
 //
-// Pages (hooks/route.ts, nav/nav.tsx): Live, Training, Routes, Stats, Past rides, Devices, Settings, picked by the
+// Pages (hooks/route.ts, nav/nav.tsx): Live, Training, Plan, Routes, Stats, Past rides, Devices, Settings, picked by the
 // URL hash. The feed and the ride buttons live above the pages, so a ride keeps recording and stays
 // in reach on every page.
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
@@ -44,6 +44,7 @@ import { Stats } from './live/ride-stats';
 import { MiniButton, MiniPortal } from './mini/mini';
 import { Nav, PageHead } from './nav/nav';
 import { PastRides } from './past/past-rides';
+import { PlanPage } from './plan/plan-page';
 import { RideReview } from './review/review-panel';
 import { TimeInHrZone, TimeInZone } from './review/zones';
 import { Settings, type LiveRate } from './settings/settings';
@@ -276,6 +277,7 @@ export function App() {
       : page === 'stats' ? <StatsPage ftp={ftp} kg={rideKg} loaded={wo} log={!WEB}
                                      current={hist.length ? { hist, version, ftp, recording: mode === 'recording',
                                                               wo: ftpRun ? testWo : rideWo, label: ftpRun ? 'This FTP test' : undefined } : null} />
+      : page === 'plan' ? <PlanPage coach={online ? status.coach : undefined} rider={{ ftp, kg, hrZones: hrZ }} setWo={setWo} />
       : page === 'rides' ? <PastRides rider={{ ftp, kg, sex, hrZones: hrZ }} coach={online ? status.coach : undefined} garmin={!WEB}
                                      log={{ setFtp, results: status.ftp?.results ?? NO_FTP_RESULTS, hr: hrSet }} />
       : page === 'devices' ? <section className="page" aria-labelledby="devices-h">
