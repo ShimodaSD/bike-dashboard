@@ -1164,10 +1164,26 @@ dialog.countdown::backdrop { background: rgba(8, 10, 9, .6); backdrop-filter: bl
                   font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .rp-you { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; pointer-events: none;
           background: var(--text-primary); box-shadow: 0 0 0 3px var(--page); }
+.rp-you.ghost { background: var(--page); border: 2px solid var(--text-primary); }
+.rp-plot .ghost { stroke: var(--text-primary); stroke-width: 1; opacity: .6; }
+.rp-gap.ahead b, .rp-now .rp-gap.ahead dd { color: var(--done-text); }
+.rp-gap.behind b, .rp-now .rp-gap.behind dd { color: var(--warning); }
+.routeband .rp-gap b { font-size: 18px; }
 .rp-xaxis { margin-left: 44px; }
 .rp-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-secondary); }
 .rp-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .rp-legend i, .rp-km i.piece { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.rp-legend i.dot { border-radius: 50%; background: var(--text-primary); }
+.rp-legend i.dot.ghost { background: none; border: 2px solid var(--text-primary); }
+.rp-times { display: flex; flex-direction: column; gap: 10px; }
+.rp-times .help { margin: 0; }
+.rp-times-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rp-times-head h3 { margin: 0; }
+.rp-times ol { list-style: none; margin: 0; padding: 0; font-variant-numeric: tabular-nums; }
+.rp-times li { display: grid; grid-template-columns: 5.5em 1fr auto; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border);
+               font-size: 14px; color: var(--text-secondary); }
+.rp-times li:first-child { border-top: 0; }
+.rp-times li b { color: var(--text-primary); font-size: 16px; font-weight: 650; }
 .rp-ride { display: flex; flex-direction: column; gap: 12px; }
 .rp-ride .field { margin: 0; }
 .rp-ride .inline { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -1197,6 +1213,7 @@ dialog.countdown::backdrop { background: rgba(8, 10, 9, .6); backdrop-filter: bl
 @media (forced-colors: active) {
   .piece { forced-color-adjust: none; }
   .rp-you { background: CanvasText; }
+  .rp-you.ghost { background: Canvas; }
 }
 .rp-famous { display: flex; flex-direction: column; gap: 12px; }
 .rp-group h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }

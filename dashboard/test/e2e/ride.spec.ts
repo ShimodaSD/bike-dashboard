@@ -1,6 +1,7 @@
 // A demo ride from start to finish in a real browser, against the real logger (--demo).
 import { expect, test, type Page } from '@playwright/test';
 import { failOnCspViolations } from '../csp';
+import { gpx } from '../fixtures/gpx';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -234,6 +235,24 @@ test('heart-rate zones from Settings show on the Heart rate tile and in time in 
   await expect(page.locator('.hero .hrzone-now')).toHaveText(/^Z\d /);
   await page.getByRole('button', { name: /^Start(?! FTP)/ }).click();
   await expect(page.getByRole('heading', { name: 'Time in heart-rate zone' })).toBeVisible({ timeout: 8000 });
+  await finish(page);
+});
+
+test('race yourself: the time on a route is kept, and the next run chases it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'same on every screen size');
+  await openPage(page, 'Routes');                     // downhill: the simulated rider is there in seconds
+  await page.getByLabel('Import GPX route').setInputFiles({ name: 'hill.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(gpx(110, (d) => 20 - d * 0.1, { name: 'Short hill' })) });
+  await page.getByRole('button', { name: /^Start(?! (FTP|the))/ }).click();      // Start goes to Live
+  const band = page.getByRole('region', { name: 'Route' });
+  await expect(band).toContainText('Your first time on this route', { timeout: 25_000 });
+  await openPage(page, 'Routes');
+  const times = page.getByRole('region', { name: 'Your times' });
+  await expect(times.getByRole('listitem')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Start the route again from here' }).click();
+  await expect(page.getByRole('region', { name: 'Short hill' })).toContainText('Against your best');
+  await expect(page.locator('.rp-you.ghost')).toBeVisible();
+  await expect(times.getByRole('listitem')).toHaveCount(2, { timeout: 25_000 });
+  await openPage(page, 'Live');
   await finish(page);
 });
 
