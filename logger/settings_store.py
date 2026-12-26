@@ -1,5 +1,6 @@
 """Settings the logger keeps in config/ for the engine tab, so they outlive the browser's own storage
-and are the same in every browser: climb feel, FTP test results, the loaded workout, the last devices.
+and are the same in every browser: climb feel, FTP test results, your times on the
+routes, the loaded workout, the last devices.
 The engine tab reads them when it starts and sends each change. --demo keeps them in memory only."""
 import json
 import math
@@ -7,6 +8,7 @@ import os
 
 MAX_WORKOUT = 200_000               # bytes: a long workout is ~30 KB
 MAX_SEGS = 2000
+MAX_CLIMBS, MAX_RUNS, SPLITS = 60, 10, 101       # as in engine/climb-times.ts
 SEG_NUMBERS = ("lo", "hi", "cad", "hr", "spd", "grade")
 SEG_TEXT = ("name", "note")
 
@@ -46,6 +48,24 @@ def clean_results(v):
     return [r for r in v if isinstance(r, dict) and isinstance(r.get("ftp"), (int, float)) and r.get("id")]
 
 
+def clean_climbs(v):
+    """Your times on the routes (dashboard/src/engine/climb-times.ts): entries that aren't one are left out."""
+    if not isinstance(v, list):
+        raise ValueError("not climb times")
+    out = []
+    for c in v[:MAX_CLIMBS]:
+        try:
+            runs = [{"key": str(r["key"])[:80], "date": str(r["date"])[:40], "secs": _num(r["secs"], 1, 1e6)} for r in c["runs"]]
+            splits = [_num(s, 0, 1e6) for s in c["splits"]]
+            if not runs or len(splits) != SPLITS or None in splits or any(r["secs"] is None for r in runs):
+                continue
+            out.append({"id": str(c["id"])[:80], "name": str(c["name"])[:200], "total": _num(c["total"], 1, 1e7),
+                        "runs": runs[:MAX_RUNS], "splits": splits})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
 def clean_dict(v):
     if not isinstance(v, dict):
         raise ValueError("not settings")
@@ -56,6 +76,7 @@ def clean_dict(v):
 KEYS = {
     "sim": ("trainer.json", {}, clean_dict, None),               # climb feel
     "ftpTests": ("ftp_tests.json", [], clean_results, "results"),
+    "climbs": ("climb_times.json", [], clean_climbs, "climbs"),
     "workout": ("workout.json", None, clean_workout, None),
     "devices": ("devices.json", {}, clean_dict, None),
 }

@@ -180,11 +180,14 @@ export interface RouteAt {
   secs: number;             // seconds ridden on the route
 }
 
-/** Where the rider is after the samples from `from` on. */
-export function routeProgress(r: RouteData, hist: Sample[], from: number, kg: number, speed: SpeedFrom): RouteAt {
+const END_M = 0.5;           // this close to the end is the end
+
+/** Where the rider is after the samples from `from` on. onStep: each second's metres, from and to. */
+export function routeProgress(r: RouteData, hist: Sample[], from: number, kg: number, speed: SpeedFrom,
+                              onStep?: (d0: number, d1: number, secs: number) => void): RouteAt {
   let d = 0, v = 0, secs = 0;
-  for (let i = Math.max(0, from); i < hist.length && d < r.total; i++) {
-    const s = hist[i];
+  for (let i = Math.max(0, from); i < hist.length && d < r.total - END_M; i++) {
+    const s = hist[i], d0 = d;
     if (speed === 'virtual') { v = virtualStep(v, s.power_w || 0, gradeAt(r, d), kg); d += v; }
     else {
       const prev = i > from && i > 0 ? hist[i - 1] : null;
@@ -192,9 +195,10 @@ export function routeProgress(r: RouteData, hist: Sample[], from: number, kg: nu
       d += dd > 0 && dd < 50 ? dd : 0; v = (s.speed_kmh || 0) / 3.6;
     }
     secs++;
+    onStep?.(d0, d, secs);
   }
-  d = Math.min(d, r.total);
-  const done = d >= r.total - 0.5;
+  const done = d >= r.total - END_M;
+  if (done) d = r.total;
   return { d, v: done ? 0 : v, grade: done ? 0 : gradeAt(r, d), ele: eleAt(r, d), done, secs };
 }
 
