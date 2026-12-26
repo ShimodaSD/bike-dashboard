@@ -1,4 +1,5 @@
-// Where the engine keeps its settings: the devices picked, climb feel, FTP test results, the workout.
+// Where the engine keeps its settings: the devices picked, climb feel, FTP test results, your times on
+// the routes, the workout.
 // With the logger they are files in config/ (backend/helper.ts). On the website they stay in this browser
 // (localStorage), with the ride in progress. The website's demo ride keeps nothing.
 const PREFIX = 'x2max.web.';

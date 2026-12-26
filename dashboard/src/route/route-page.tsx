@@ -1,6 +1,7 @@
 // Routes page (#route): ride a real road. Import a GPX route (Sa Calobra, Alpe d'Huez, your local
 // climb): its elevation profile shows where you are, and with Trainer control on in Climb the trainer
 // follows the road's grade as you ride. The route starts with the ride (or where it was loaded, mid-ride).
+// Your best time on it rides along as a ghost (race.ts, race-view.tsx).
 // Also the route band on Live (RouteBand) and the hook that sends the grade (useRouteControl).
 import { memo, useEffect, useMemo, useState, type ChangeEvent, type PointerEvent } from 'react';
 import type { ControlStatus } from '../types/feed';
@@ -10,6 +11,8 @@ import { GRADE_MAX, GRADE_MIN, GRADE_STEP, sendGrade } from '../control/climb';
 import { fmtT } from '../util/ride';
 import { eleAt, fmtKm, fmtPct, gradeBetween, parseGpx, pieceSize, pieces, routeInfo,
          type RouteAt, type RouteData, type RouteInfo, type SpeedFrom } from './route';
+import { fmtGap, gapWord, type Race } from './race';
+import { Gap, YourTimes, doneWords } from './race-view';
 import PRESET_LIST from './presets.json';
 
 // The famous climbs (built from GPX files by scripts/route-presets.mjs): one press loads one.
@@ -62,8 +65,8 @@ export function routeControlText(ctl: ControlStatus | undefined): { text: string
 
 // ------------------------------------------------------------------ elevation profile
 const MAX_PTS = 700;
-interface ProfileProps { route: RouteData; info: RouteInfo; at: RouteAt | null; compact?: boolean }
-export const Profile = memo(function Profile({ route, info, at, compact = false }: ProfileProps) {
+interface ProfileProps { route: RouteData; info: RouteInfo; at: RouteAt | null; ghost?: number | null; compact?: boolean }
+export const Profile = memo(function Profile({ route, info, at, ghost = null, compact = false }: ProfileProps) {
   const [hover, setHover] = useState<number | null>(null);
   const T = route.total;
   const geo = useMemo(() => {
@@ -104,14 +107,16 @@ export const Profile = memo(function Profile({ route, info, at, compact = false 
         {!compact && geo.yTicks.map(e => <span key={e} className="ytick" style={{ top: `${geo.y(e)}%` }}>{e} m</span>)}
         <svg viewBox={`0 0 ${T} 100`} preserveAspectRatio="none" role="img"
              aria-label={`Elevation profile of ${route.name}: ${fmtKm(T)} km, ${Math.round(info.gain)} m of climbing`
-               + (you != null ? `. You are at ${fmtKm(you)} km.` : '.') + (compact ? '' : ' The table below has the grades kilometre by kilometre.')}>
+               + (you != null ? `. You are at ${fmtKm(you)} km${ghost != null ? `, your best was at ${fmtKm(ghost)} km by now` : ''}.` : '.') + (compact ? '' : ' The table below has the grades kilometre by kilometre.')}>
           {!compact && geo.yTicks.map(e => <line key={e} className="grid" x1="0" x2={T} y1={geo.y(e)} y2={geo.y(e)} vectorEffect="non-scaling-stroke" />)}
           {geo.shapes.map((s, i) => <path key={i} className={'piece ' + s.cls} d={s.d} vectorEffect="non-scaling-stroke" />)}
           <path className="ridge" d={geo.line} vectorEffect="non-scaling-stroke" />
           {you != null && you > 0 && <rect className="ridden" x="0" y="0" width={you} height="100" />}
+          {ghost != null && <line className="ghost" x1={ghost} x2={ghost} y1={geo.y(eleAt(route, ghost))} y2="100" vectorEffect="non-scaling-stroke" />}
           {you != null && <line className="you" x1={you} x2={you} y1="0" y2="100" vectorEffect="non-scaling-stroke" />}
           {hover != null && <line className="cross" x1={hover} x2={hover} y1="0" y2="100" vectorEffect="non-scaling-stroke" />}
         </svg>
+        {ghost != null && <span className="rp-you ghost" style={{ left: `${(ghost / T) * 100}%`, top: `${geo.y(eleAt(route, ghost))}%` }} aria-hidden="true" />}
         {you != null && <span className="rp-you" style={{ left: `${(you / T) * 100}%`, top: `${geo.y(eleAt(route, you))}%` }} aria-hidden="true" />}
         {hover != null && <div className={'sp-tip' + (hover > T / 2 ? ' left' : '')} style={{ left: `${(hover / T) * 100}%` }} role="status">
           <b>{fmtKm(hover)} km</b>
@@ -125,17 +130,20 @@ export const Profile = memo(function Profile({ route, info, at, compact = false 
   );
 });
 
-function Legend() {
-  return <ul className="legend rp-legend">{BANDS.map(b => <li key={b.cls}><i className={'piece ' + b.cls} aria-hidden="true" />{b.label}</li>)}</ul>;
+function Legend({ ghost }: { ghost: boolean }) {
+  return <ul className="legend rp-legend">{ghost && <><li><i className="dot" aria-hidden="true" />You</li><li><i className="dot ghost" aria-hidden="true" />Your best</li></>}{BANDS.map(b => <li key={b.cls}><i className={'piece ' + b.cls} aria-hidden="true" />{b.label}</li>)}</ul>;
 }
 
 // ------------------------------------------------------------------ where you are, in numbers
-function Now({ route, at, mode }: { route: RouteData; at: RouteAt | null; mode: Mode }) {
+function Now({ route, at, race, mode }: { route: RouteData; at: RouteAt | null; race: Race | null; mode: Mode }) {
   if (!at || mode === 'ready') return <p className="rp-wait">Starts when you press <b>Start</b>: the route begins with the ride.</p>;
-  if (at.done) return <p className="rp-wait"><b>Route complete</b> in {fmtT(at.secs)}. Keep riding or press Finish.</p>;
+  if (at.done) return <p className="rp-wait"><b>Route complete</b> in {fmtT(at.secs)}. {doneWords(at.secs, race)}{mode === 'recording' && ' Keep riding or press Finish.'}</p>;
   const ahead = gradeBetween(route, at.d, at.d + LOOK_AHEAD);
+  const gap = race?.gap ?? null;
   return (
     <dl className="rp-now">
+      {gap != null && <div className={'rp-gap ' + gapWord(gap)}><dt>Against your best</dt>
+        <dd>{gapWord(gap) === 'level' ? 'Level' : <>{fmtGap(gap)}<small> {gapWord(gap)}</small></>}</dd></div>}
       <div><dt>Ridden</dt><dd>{fmtKm(at.d)}<small> / {fmtKm(route.total)} km</small></dd></div>
       <div className={'grade ' + bandOf(at.grade).cls}><dt>Grade</dt><dd>{fmtPct(at.grade)}<small> %</small></dd></div>
       <div><dt>Next {LOOK_AHEAD} m</dt><dd>{fmtPct(ahead)}<small> %</small></dd></div>
@@ -147,7 +155,7 @@ function Now({ route, at, mode }: { route: RouteData; at: RouteAt | null; mode: 
 }
 
 // ------------------------------------------------------------------ Live: the route band
-export function RouteBand({ route, at, mode }: { route: RouteData; at: RouteAt | null; mode: Mode }) {
+export function RouteBand({ route, at, race, mode }: { route: RouteData; at: RouteAt | null; race: Race | null; mode: Mode }) {
   const info = useMemo(() => routeInfo(route), [route]);
   const riding = at && mode !== 'ready';
   return (
@@ -158,16 +166,17 @@ export function RouteBand({ route, at, mode }: { route: RouteData; at: RouteAt |
         <a className="btn quiet" href="#route">Route</a>
       </div>
       <div className="wo-now">
-        {!riding ? <span>Starts with the ride.</span>
-          : at.done ? <span><b>Route complete.</b> Keep riding or press Finish.</span>
+        {!riding ? <span>Starts with the ride.{race?.prev != null && <> Your best: <b>{fmtT(race.prev)}</b></>}</span>
+          : at.done ? <span><b>Route complete</b> in {fmtT(at.secs)}. {doneWords(at.secs, race)}</span>
           : <>
             <span className={'rp-grade ' + bandOf(at.grade).cls}><b>{fmtPct(at.grade)} %</b></span>
+            <Gap race={race} />
             <span>Next {LOOK_AHEAD} m · {fmtPct(gradeBetween(route, at.d, at.d + LOOK_AHEAD))} %</span>
             <span>{Math.round(climbLeft(route, at.d))} m still to climb</span>
             <span>{fmtKm(route.total - at.d)} km to go</span>
           </>}
       </div>
-      <Profile route={route} info={info} at={riding ? at : null} compact />
+      <Profile route={route} info={info} at={riding ? at : null} ghost={riding ? race?.ghost : null} compact />
     </section>
   );
 }
@@ -175,13 +184,13 @@ export function RouteBand({ route, at, mode }: { route: RouteData; at: RouteAt |
 // ------------------------------------------------------------------ the page
 export interface RoutePageProps {
   route: RouteData | null; setRoute: (r: RouteData | null) => void;
-  at: RouteAt | null; mode: Mode;
+  at: RouteAt | null; race: Race | null; mode: Mode;
   speedFrom: SpeedFrom; setSpeedFrom: (s: SpeedFrom) => void;
   ctl: ControlStatus | undefined;
   onRestart: () => void;                    // start the route again from here (while recording)
   kg: number | null;
 }
-export function RoutePage({ route, setRoute, at, mode, speedFrom, setSpeedFrom, ctl, onRestart, kg }: RoutePageProps) {
+export function RoutePage({ route, setRoute, at, race, mode, speedFrom, setSpeedFrom, ctl, onRestart, kg }: RoutePageProps) {
   const [err, setErr] = useState<string | null>(null);
   const info = useMemo(() => (route ? routeInfo(route) : null), [route]);
   const load = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -221,9 +230,9 @@ export function RoutePage({ route, setRoute, at, mode, speedFrom, setSpeedFrom, 
               <div><dt>Highest point</dt><dd>{Math.round(info.top)}<small> m</small></dd></div>
             </dl>
           </div>
-          <Now route={route} at={at} mode={mode} />
-          <Profile route={route} info={info} at={mode !== 'ready' ? at : null} />
-          <Legend />
+          <Now route={route} at={at} race={race} mode={mode} />
+          <Profile route={route} info={info} at={mode !== 'ready' ? at : null} ghost={mode !== 'ready' ? race?.ghost : null} />
+          <Legend ghost={mode !== 'ready' && race?.ghost != null} />
         </section>
 
         <section className="panel rp-ride" aria-label="Riding the route">
@@ -243,6 +252,8 @@ export function RoutePage({ route, setRoute, at, mode, speedFrom, setSpeedFrom, 
               : <>The distance the trainer counts, whatever the grade.</>}</p>
           </div>
         </section>
+
+        {race && <YourTimes race={race} speedFrom={speedFrom} />}
 
         <KmTable route={route} at={at} />
       </>}
