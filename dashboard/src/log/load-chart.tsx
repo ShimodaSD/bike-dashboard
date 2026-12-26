@@ -2,7 +2,8 @@
 // bars around 0 (its own axis: a different range). Plain SVG: 90 points don't need uPlot, and it
 // only redraws when the log or the width changes. A crosshair and one tooltip for every series;
 // "Show as table" gives the same numbers without hovering.
-import { useCallback, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import { useState, type PointerEvent, type KeyboardEvent } from 'react';
+import { useWidth } from '../hooks/width';
 import type { Day } from './load';
 
 const H_TOP = 170, H_FORM = 64, GAP = 18, AXIS = 20, LEFT = 34, RIGHT = 92;
@@ -13,22 +14,6 @@ const signed = (v: number) => (r0(v) > 0 ? `+${r0(v)}` : r0(v) < 0 ? `−${Math.
 function niceMax(v: number) {
   const step = v <= 20 ? 5 : v <= 60 ? 10 : v <= 150 ? 25 : 50;
   return { max: Math.max(step * 2, Math.ceil(v / step) * step), step };
-}
-
-// The container's width, kept up to date (a ref callback, so it follows the node).
-function useWidth(): [(n: HTMLDivElement | null) => void, number] {
-  const [w, setW] = useState(0);
-  const ro = useRef<ResizeObserver | null>(null);
-  const ref = useCallback((n: HTMLDivElement | null) => {
-    ro.current?.disconnect();
-    if (!n) return;
-    setW(n.clientWidth);
-    if (typeof ResizeObserver !== 'undefined') {
-      ro.current = new ResizeObserver(([e]) => setW(Math.round(e.contentRect.width)));
-      ro.current.observe(n);
-    }
-  }, []);
-  return [ref, w];
 }
 
 export function LoadChart({ days }: { days: Day[] }) {

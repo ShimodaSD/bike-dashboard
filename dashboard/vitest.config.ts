@@ -12,6 +12,6 @@ export default defineConfig({
     restoreMocks: true,
     // Node 25+ has its own global localStorage (empty without --localstorage-file) that hides
     // jsdom's. Turn it off so the tests get jsdom's storage.
-    poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
+    execArgv: ['--no-experimental-webstorage'],
   },
 });

@@ -39,7 +39,7 @@ dashboard/            dashboard.html (built, served by the logger) and its React
                       race.ts, race-view.tsx: your best time as a ghost (kept by engine/climb-times.ts)
   routes/             the famous climbs: drop their GPX files here and run pnpm routes (scripts/route-presets.mjs)
   src/past/           Past rides page (#rides): the training log and every ride, pick one to review
-  src/log/            training log: ride load, fitness / fatigue / form, power curve, its chart
+  src/log/            training log: ride load, fitness / fatigue / form, efficiency, power curve, their charts
   src/backend/        which build this is (mode.ts), the one way the pages talk to the engine (api.ts)
                       and this tab's link to the logger (helper.ts)
   web-dist/           index.html, the website build (pnpm build:web; not committed)
@@ -247,6 +247,10 @@ bike rides outdoors (a Garmin ride that is one of these, uploaded, counts once):
   Fitness is your daily training load (TSS) averaged over about six weeks, fatigue over the last
   week, and form is yesterday's fitness minus fatigue.
 - **The last 90 days** as a chart (hover or use the arrow keys for any day, or **Show as table**).
+- **Efficiency**: watts per heartbeat (normalized power ÷ average heart rate), ride by ride, and its six-week
+  average against the six weeks before. More power at the same heart rate means better aerobic fitness. Harder
+  rides always score higher, so it only compares steady trainer rides of 20 minutes or more within 10 bpm of your
+  usual heart rate; the table lists the others and why. It needs 3 such rides in six weeks.
 - **Power curve**: your best 5 s, 1 min, 5 min, 20 min and 60 min in the last 6 weeks and ever. When
   your best 20 minutes says your FTP is set too low, it offers **Use** (nothing changes until you press it).
 
@@ -392,13 +396,15 @@ that has Bluetooth the engine tab: its `engine` event carries the saved settings
 The engine tab sends what happens with `POST /engine/push` (`init`, `sample`, `laps`, `status`, `live`,
 `preview`, `raw`, `save`, `reply`) and the finished file with `POST /engine/fit`. The logger writes it to
 disk and passes it on to the other screens, in the shapes of `src/types/feed.ts`. If a second is missing
-it answers 409 and the tab sends the whole ride. A button pressed on another screen (`POST /start`,
+it answers 409 and the tab sends the whole ride; if the disk is full it answers 507 and the tab tries again. A button pressed on another screen (`POST /start`,
 `/finish`, `/lap`, `/pause`, `/control/...`, `/workout`, `/ftp-test/...`, `/devices/off`, ...) reaches
 the engine tab as a `command` event; with no engine tab the answer is 503.
 
 The logger itself answers `GET /ride.fit`, `/log`, `/log/ride.csv?id=..`, `/log/garmin`, the coach and music
-requests and `POST /quit`. POSTs from other sites are refused (the Origin must match, and the Host must be
-localhost, an IP address or a `.local` name), and only a tab on this computer can be the engine tab.
+requests and `POST /quit`. Requests from other sites are refused (the Origin must match, and the Host must
+be localhost or an IP address; other devices, which need the key, can also use a `.local` name), no site can
+show the dashboard in a frame, and only a tab on this computer can be the engine tab. A request has 10 s to
+arrive, and other devices can keep 30 connections open each, 100 in all.
 
 ## Testing
 

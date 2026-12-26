@@ -915,7 +915,7 @@ h1, h2, h3, .page-head h2 { text-wrap: balance; }
 .voice-rate span { min-width: 3ch; font-variant-numeric: tabular-nums; }
 
 /* ---------------- Past rides › Training log (log/training-log.tsx, log/load-chart.tsx) */
-:root { --fitness: #3987e5; --fatigue: #e07b1f; }      /* checked with the dataviz palette validator on the dark card */
+:root { --fitness: #3987e5; --fatigue: #e07b1f; --efficiency: #199e70; }      /* checked with the dataviz palette validator on the dark card */
 .tlog { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
 .tlog h3 { margin: 0; font-size: 15px; font-weight: 650; }
 .tlog h4 { margin: 6px 0 0; font-size: 14px; font-weight: 650; color: var(--text-secondary); }
@@ -937,6 +937,8 @@ h1, h2, h3, .page-head h2 { text-wrap: balance; }
 .lk.fit { background: var(--fitness); }
 .lk.fat { background: var(--fatigue); }
 .lk.form { height: 8px; width: 8px; background: linear-gradient(90deg, var(--fitness) 50%, var(--fatigue) 50%); opacity: .7; }
+.lk.ef { background: var(--efficiency); }
+.lk.ef-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--efficiency); }
 .lc-plot { position: relative; width: 100%; min-height: 272px; }
 .lc-plot svg { display: block; touch-action: pan-y; }
 .lc-plot svg:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
@@ -949,6 +951,7 @@ h1, h2, h3, .page-head h2 { text-wrap: balance; }
 .lc-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .lc-line.fit { stroke: var(--fitness); }
 .lc-line.fat { stroke: var(--fatigue); }
+.lc-line.ef { stroke: var(--efficiency); }
 .lc-bar.pos { fill: var(--fitness); opacity: .55; }
 .lc-bar.neg { fill: var(--fatigue); opacity: .55; }
 .lc-cross { stroke: var(--text-secondary); stroke-width: 1; }
@@ -968,6 +971,16 @@ h1, h2, h3, .page-head h2 { text-wrap: balance; }
 .lc-tbl th:first-child, .lc-tbl td:first-child { text-align: left; }
 .lc-tbl th { position: sticky; top: 0; background: var(--solid); color: var(--text-muted); font-weight: 600; }
 
+/* efficiency trend (log/efficiency-chart.tsx) */
+.tl-eff { display: flex; flex-direction: column; gap: 12px; }
+.tl-ef-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; }
+.ef-val { margin: 0; font-size: 14px; color: var(--text-secondary); }
+.ef-val b { font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--text-primary); }
+.tl-eff .lc-legend { flex-wrap: wrap; gap: 2px 14px; white-space: nowrap; }
+.ef-plot { min-height: 210px; }
+.ef-pt { fill: var(--efficiency); stroke: var(--solid); stroke-width: 2; }
+.ef-hov { fill: none; stroke: var(--text-primary); stroke-width: 2; }
+.ef-tbl tbody th { background: none; position: static; color: inherit; font-weight: 400; white-space: nowrap; }
 .tl-curve { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
 .tl-curve li { display: flex; flex-direction: column; gap: 2px; background: var(--glass-2); border: 1px solid var(--rim); border-radius: 14px; padding: 8px 12px; }
 .tc-label { font-size: 12px; color: var(--text-muted); }
