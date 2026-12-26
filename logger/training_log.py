@@ -1,5 +1,5 @@
 """Training log: one summary per ride recorded on this computer, read from rides/*/session_1hz*.csv,
-for the fitness / fatigue / form chart and the power curve on the Past rides page.
+for the fitness / fatigue / form chart, the efficiency trend and the power curve on the Past rides page.
 
 The ride folders stay the only source of truth. Each CSV is read once and its summary kept in
 config/training_log.json; it is read again only if the file changed (size or modified time).
@@ -21,7 +21,7 @@ from datetime import datetime
 MIN_S = 300                  # shorter rides (a test Start / Finish) are left out
 BEST_S = (5, 60, 300, 1200, 3600)
 DEMO_MARK = "DEMO"           # an empty file the logger writes in a --demo ride folder
-VERSION = 1                  # bump to read every ride again after the summary changes
+VERSION = 2                  # bump to read every ride again after the summary changes
 
 
 def _f(v):
@@ -88,6 +88,7 @@ def summarize(path):
         "max_w": round(max(pw)) if has_power else None,
         "avg_hr": round(sum(hr) / len(hr)) if hr else None,
         "max_hr": round(max(hr)) if hr else None,
+        "hr_secs": len(hr),                             # the efficiency trend skips rides where the strap dropped out
         "best": best_powers(pw) if has_power else {},
         "ftp_w": last("ftp_w"),
         "kg": last("weight_kg"),

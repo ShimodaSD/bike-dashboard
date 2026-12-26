@@ -79,6 +79,22 @@ describe('live feed', () => {
     expect(FakeEventSource.all.every(e => e.closed)).toBe(true);
   });
 
+  it('a status event keeps the parts that say the same as the same objects', async () => {
+    const useLiveFeed = await load();
+    const { result } = renderHook(() => useLiveFeed(0));
+    const at = (grade: number, name = 'W') => ({ connected: true, workout: { name, segs: [{ dur: 60 }] }, control: { grade } });
+    current().emit('init', { history: [], laps: [0], status: at(0) });
+    const before = result.current.status;
+    current().emit('status', at(3));
+    expect(result.current.status).toEqual(at(3));
+    expect(result.current.status.workout).toBe(before.workout);
+    expect(result.current.status.control).not.toBe(before.control);
+    current().emit('status', at(3, 'Another'));
+    expect(result.current.status.workout).toEqual(at(3, 'Another').workout);
+    current().emit('status', { connected: true });     // a part that is gone is gone
+    expect(result.current.status).toEqual({ connected: true });
+  });
+
   it('laps and status events', async () => {
     const useLiveFeed = await load();
     const { result } = renderHook(() => useLiveFeed(0));

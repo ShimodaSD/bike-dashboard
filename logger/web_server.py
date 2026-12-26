@@ -36,6 +36,14 @@ MAX_HEADERS = 64                            # header lines in one request (a bro
 MAX_CLIENTS = 20                            # open /events streams (dashboard tabs, phones, pop-outs)
 MAX_PUSH = 64_000_000                       # bytes: a 10-hour ride sent again in one piece is ~8 MB
 COACH_PER_HOUR = 20                         # Ask Claude calls: each one is paid for with your API key
+REQUEST_TIMEOUT = 10                        # s to send a whole request: an idle connection is closed
+MAX_PER_DEVICE = 30                         # open connections from one other device (--phone)
+MAX_REMOTE = 100                            # ... and from all of them: macOS allows a program 256 open files
+# On every answer: no other site may show the dashboard in a frame (and trick you into clicking it),
+# load its files or have a browser guess their type. The page's own policy is in dashboard/build.mjs;
+# frame-ancestors only works as a header.
+SECURITY_HEADERS = ("X-Frame-Options: DENY\r\nContent-Security-Policy: frame-ancestors 'none'\r\n"
+                    "X-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\n")
 
 
 # Button presses from any screen, done by the engine tab (Engine.handle() in dashboard/src/engine/engine.ts).
@@ -45,30 +53,41 @@ COMMANDS = {"/lap", "/start", "/finish", "/resume", "/pause", "/clear", "/ride/w
 
 
 async def read_body(reader, headers, limit):
+    """ValueError when it is too long; TimeoutError (the connection is closed) when it doesn't arrive."""
     n = int(headers.get("content-length", "0"))
     if not 0 <= n <= limit:
         raise ValueError("bad length")
-    return await reader.readexactly(n) if n else b""
+    async with asyncio.timeout(REQUEST_TIMEOUT):
+        return await reader.readexactly(n) if n else b""
 
 
 async def refuse(writer, code, text="", extra=""):
     body = text.encode()
     writer.write(f"HTTP/1.1 {code}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {len(body)}\r\n"
-                 f"Cache-Control: no-store\r\n{extra}Connection: close\r\n\r\n".encode() + body)
+                 f"Cache-Control: no-store\r\n{SECURITY_HEADERS}{extra}Connection: close\r\n\r\n".encode() + body)
     await writer.drain()
 
 
 async def handle_http(reader, writer, hub: Hub):
     client = gone = None
+    loopback = peer_is_loopback(writer)
+    device = None if loopback else (writer.get_extra_info("peername") or ("?",))[0]
+    if device:
+        hub.remote[device] += 1
     try:
-        line = (await reader.readline()).decode("latin-1").split()
-        method, path = (line[0], line[1]) if len(line) >= 2 else ("GET", "/")
-        headers = {}
-        while (h := await reader.readline()) not in (b"\r\n", b"\n", b""):
-            if len(headers) >= MAX_HEADERS:
-                return await refuse(writer, "431 Request Header Fields Too Large")
-            k, _, v = h.decode("latin-1").partition(":")
-            headers[k.strip().lower()] = v.strip()
+        # Before anything is read: a device on the Wi-Fi can't use up the open files with connections
+        # it leaves hanging. This computer's own browser is never turned away.
+        if device and (hub.remote[device] > MAX_PER_DEVICE or hub.remote.total() > MAX_REMOTE):
+            return                                  # closed below
+        async with asyncio.timeout(REQUEST_TIMEOUT):
+            line = (await reader.readline()).decode("latin-1").split()
+            method, path = (line[0], line[1]) if len(line) >= 2 else ("GET", "/")
+            headers = {}
+            while (h := await reader.readline()) not in (b"\r\n", b"\n", b""):
+                if len(headers) >= MAX_HEADERS:
+                    return await refuse(writer, "431 Request Header Fields Too Large")
+                k, _, v = h.decode("latin-1").partition(":")
+                headers[k.strip().lower()] = v.strip()
         path, _, query = path.partition("?")
         params = dict(urllib.parse.parse_qsl(query))
         # A page on another site that makes its own name resolve to this computer (DNS rebinding)
@@ -76,12 +95,17 @@ async def handle_http(reader, writer, hub: Hub):
         # this computer. Any web page can also POST to localhost; browsers send Origin, so refuse
         # other sites' POSTs.
         origin = headers.get("origin")
-        if not is_local_host(headers.get("host")) or (method == "POST" and origin
-                                                       and urllib.parse.urlsplit(origin).netloc != headers.get("host")):
+        if not is_local_host(headers.get("host"), loopback) or (method == "POST" and origin
+                                                                 and urllib.parse.urlsplit(origin).netloc != headers.get("host")):
+            return await refuse(writer, "403 Forbidden")
+        # Browsers say when another site's page makes the request (an <img> of /log/garmin?refresh=1
+        # would call Garmin, one of /events?engine=1 would take the ride from your tab): only a link
+        # to the dashboard itself may come from there.
+        if path not in ("/", "/index.html") and headers.get("sec-fetch-site", "none") not in ("same-origin", "none"):
             return await refuse(writer, "403 Forbidden")
         # --phone: another device on the Wi-Fi needs the key (?k= from the printed link, then the cookie)
         set_cookie = ""
-        if hub.token and not peer_is_loopback(writer):
+        if hub.token and not loopback:
             k = params.pop("k", None)
             if k is not None and hmac.compare_digest(k.encode(), hub.token.encode()):
                 set_cookie = (f"Set-Cookie: {TOKEN_COOKIE}={hub.token}; Path=/; Max-Age={TOKEN_MAX_AGE}; "
@@ -105,7 +129,7 @@ async def handle_http(reader, writer, hub: Hub):
                 return gz.compress(b) + gz.flush(zlib.Z_SYNC_FLUSH) if gz else b
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
                          + (b"Content-Encoding: gzip\r\n" if gz else b"")
-                         + b"Cache-Control: no-cache\r\n" + set_cookie.encode() + b"Connection: keep-alive\r\n\r\n")
+                         + b"Cache-Control: no-cache\r\n" + (SECURITY_HEADERS + set_cookie).encode() + b"Connection: keep-alive\r\n\r\n")
             sock = writer.get_extra_info("socket")
             if sock is not None:                    # send each event at once (no Nagle delay)
                 try:
@@ -120,7 +144,7 @@ async def handle_http(reader, writer, hub: Hub):
             except ValueError:
                 gap = 0.0
             can_run = (params.get("engine") == "1" and (params.get("bt") == "1" or hub.demo)
-                       and peer_is_loopback(writer))
+                       and loopback)
             client = Client(params.get("id"), can_run, gap)
             hub.join(client)
             gone = asyncio.ensure_future(reader.read())      # ends when the tab closes, so another can take over at once
@@ -153,7 +177,7 @@ async def handle_http(reader, writer, hub: Hub):
         elif path in ("/engine/push", "/engine/fit") and method == "POST":
             # The engine tab: what happened since its last push, and the finished ride's .FIT
             ctype = "text/plain"
-            if not peer_is_loopback(writer) or not hub.is_owner(params.get("id")):
+            if not loopback or not hub.is_owner(params.get("id")):
                 body, code = b"not the engine tab", "403 Forbidden"
             else:
                 try:
@@ -165,13 +189,15 @@ async def handle_http(reader, writer, hub: Hub):
                     body, code = b"ok", "200 OK"
                 except Gap:
                     body, code = b"send the whole ride", "409 Conflict"
+                except TimeoutError:                      # an OSError too, but not the disk's
+                    raise
                 except (ValueError, KeyError, TypeError, AttributeError, asyncio.IncompleteReadError):
                     body, code = b"bad request", "400 Bad Request"
                 except OSError as e:                      # disk full, folder gone: the tab keeps it and tries again
                     print(f"Could not write the ride: {e}")
                     body, code = b"could not write the ride", "507 Insufficient Storage"
         elif path == "/engine/claim" and method == "POST":
-            ok = peer_is_loopback(writer) and hub.claim(params.get("id"))
+            ok = loopback and hub.claim(params.get("id"))
             body, ctype, code = (b"ok", "text/plain", "200 OK") if ok else (b"not now", "text/plain", "409 Conflict")
         elif path == "/quit" and method == "POST" and hub.quit:
             print("Stop pressed on the dashboard")
@@ -180,19 +206,18 @@ async def handle_http(reader, writer, hub: Hub):
         elif path in ("/coach", "/coach/plan") and method == "POST" and hub.coach:
             # Ask Claude to evaluate a ride, or to plan training: JSON body from the dashboard, JSON answer.
             # One at a time and COACH_PER_HOUR an hour: each call is paid for with the API key.
-            now = time.monotonic()
-            hub.coach_calls = [t for t in hub.coach_calls if now - t < 3600]
+            # The body is read first: nothing awaits between the checks and coach_busy = True, so
+            # requests that arrive together can't all pass them.
             try:
+                payload = json.loads(await read_body(reader, headers, MAX_COACH_BODY))
+                now = time.monotonic()
+                hub.coach_calls = [t for t in hub.coach_calls if now - t < 3600]
                 if hub.coach_busy:
                     result, code = {"error": "Claude is already working on an answer. Wait for that one."}, "429 Too Many Requests"
                 elif len(hub.coach_calls) >= COACH_PER_HOUR:
                     result, code = ({"error": f"That's {COACH_PER_HOUR} questions to Claude in the last hour. Try again later."},
                                     "429 Too Many Requests")
                 else:
-                    n = int(headers.get("content-length", "0"))
-                    if not 0 < n <= MAX_COACH_BODY:
-                        raise ValueError("bad length")
-                    payload = json.loads(await reader.readexactly(n))
                     hub.coach_busy = True
                     hub.coach_calls.append(now)
                     try:
@@ -268,12 +293,16 @@ async def handle_http(reader, writer, hub: Hub):
             body = gz_body if gz_body is not None else gzip.compress(body, 6, mtime=0)
             extra += "Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n"
         writer.write(f"HTTP/1.1 {code}\r\nContent-Type: {ctype}\r\n"
-                     f"Content-Length: {len(body)}\r\nCache-Control: no-store\r\n{extra}{set_cookie}"
+                     f"Content-Length: {len(body)}\r\nCache-Control: no-store\r\n{SECURITY_HEADERS}{extra}{set_cookie}"
                      f"Connection: close\r\n\r\n".encode() + body)
         await writer.drain()
     except (ConnectionError, asyncio.IncompleteReadError, OSError, ValueError):
         pass                                    # ValueError: a line longer than the reader's limit
     finally:
+        if device:
+            hub.remote[device] -= 1
+            if not hub.remote[device]:
+                del hub.remote[device]
         if gone is not None:
             gone.cancel()
         if client is not None:

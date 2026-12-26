@@ -1,4 +1,4 @@
-// Past rides page (#rides): the training log (fitness, fatigue, form, power curve) over every ride
+// Past rides page (#rides): the training log (fitness, fatigue, form, efficiency, power curve) over every ride
 // recorded on this computer and on Garmin Connect, and the list of those rides: pick one for its
 // Ride review (and Ask Claude). The logger reads the ride folders (logger/training_log.py) and asks
 // Garmin through the Personal API (logger/garmin_rides.py). Or review a file from this computer.
@@ -14,6 +14,7 @@ import { useLoad } from '../hooks/load';
 import { useStored } from '../hooks/stored';
 import { ESTIMATED, FTP_SOURCE_DEFAULT, dayOf, entries, loadByDay, powerCurve, type Entry, type FtpSource,
   type GarminLogRide, type LogRide } from '../log/load';
+import { efficiencyTrend } from '../log/efficiency';
 import { TrainingLog } from '../log/training-log';
 import { downloadBlob } from '../util/download';
 
@@ -63,6 +64,7 @@ export function PastRides({ rider, coach, garmin = true, log }: { rider: Rider; 
   const list = useMemo(() => entries(rides, garminRows, { results, src, ftp, hr }), [rides, garminRows, results, src, ftp, hr]);
   const today = dayOf(new Date());                    // a new day moves the chart on
   const days = useMemo(() => loadByDay(list, today, 90), [list, today]);
+  const efficiency = useMemo(() => efficiencyTrend(list, today), [list, today]);
   const curve = useMemo(() => powerCurve(rides, new Date(`${today}T23:59:59`)), [rides, today]);
   const estimated = list.filter(e => e.how && ESTIMATED.includes(e.how) && e.how !== 'hr').length;
 
@@ -96,7 +98,7 @@ export function PastRides({ rider, coach, garmin = true, log }: { rider: Rider; 
       <PageHead id="past-h" title="Past rides">Your training over time, and every ride with its review: recorded here or on Garmin Connect.</PageHead>
       {local.state === 'error' ? <p className="note err" role="alert">{local.msg} <button onClick={() => setReload(n => n + 1)}>Try again</button></p>
         : local.state === 'loading' ? <p className="past-empty" role="status">Reading your rides…</p>
-        : <TrainingLog days={days} curve={curve} ftp={rider.ftp} setFtp={log?.setFtp ?? (() => {})} src={src} setSrc={setSrc}
+        : <TrainingLog days={days} efficiency={efficiency} curve={curve} ftp={rider.ftp} setFtp={log?.setFtp ?? (() => {})} src={src} setSrc={setSrc}
                        estimated={estimated} note={garminNote} />}
       <div className="past-grid">
         <div className="panel past-list">

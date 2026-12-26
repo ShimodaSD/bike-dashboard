@@ -14,6 +14,7 @@ events, and answers with POST /engine/push: a JSON list of [event name, data].
 import asyncio
 import json
 import time
+from collections import Counter
 
 NO_ENGINE = {"state": "off", "connected": False, "device": None, "hr": {"state": "off", "device": None}}
 RELAYED = ("live", "preview")            # shown on the other screens, never saved
@@ -51,6 +52,7 @@ class Hub:
         self.quit = None                   # stops the logger (Stop button)
         self.coach_busy = False            # an Ask Claude call is running
         self.coach_calls = []              # monotonic times of the Ask Claude calls in the last hour
+        self.remote = Counter()            # open connections per other device (address -> how many)
         self.clients = []                  # open tabs, oldest first
         self.owner = None                  # the engine tab's Client
         self.history, self.laps = [], [0]

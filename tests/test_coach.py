@@ -3,6 +3,8 @@ No network: Claude and Garmin are fakes."""
 import asyncio
 import json
 import os
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -447,3 +449,11 @@ def test_garmin_rides_without_a_key(hub, monkeypatch):
             return await request(port, "GET", "/garmin/activity.fit?id=105")
     code, _, body = run(go())
     assert code == 503 and "GARMIN_API_KEY" in json.loads(body)["error"]
+
+
+def test_starting_the_logger_does_not_load_the_anthropic_package():
+    """It takes half a second: only a review pays for it."""
+    logger = os.path.dirname(coach_mod.__file__)
+    out = subprocess.run([sys.executable, "-c", "import sys, thinkrider_logger; print('anthropic' in sys.modules)"],
+                         cwd=logger, capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "False"

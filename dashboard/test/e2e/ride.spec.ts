@@ -216,6 +216,7 @@ test('Past rides shows the training log from the logger, without demo rides', as
   const log = page.getByRole('region', { name: 'Training log' });
   await expect(log).toBeVisible();
   await expect(log.getByText(/^Fitness$/)).toBeVisible();
+  await expect(log.getByRole('region', { name: 'Efficiency' })).toContainText('Ride with power and heart rate');
   await expect(page.getByLabel('FTP for older rides')).toHaveValue('tests');
 });
 
