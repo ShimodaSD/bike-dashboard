@@ -1,0 +1,3 @@
+# Packages allowed to run their install script (pnpm refuses the others)
+allowBuilds:
+  esbuild: true
