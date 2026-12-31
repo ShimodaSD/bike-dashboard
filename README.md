@@ -27,7 +27,7 @@ dashboard/            dashboard.html (built, served by the logger) and its React
   src/devices/        Devices page and the notice about which browser to use; src/settings/: Settings page
   src/ui/             small pieces every page's buttons share
   src/types/          the engine's feed (feed.ts) and the workout model (workout.ts)
-  src/workout/        workout files: reading .zwo / .erg / .mrc, step targets, off-target beep
+  src/workout/        workout files: reading .zwo / .erg / .mrc, step targets, the countdown to a change (changes.ts), off-target beep
   src/control/        Trainer control band: grade slider, ERG, workout grades
   src/ftp/            FTP test: start button, test band, result and saved results
   src/util/           ride maths: zones, NP, TSS, lap stats
@@ -311,7 +311,7 @@ are kept apart. They are in `config/climb_times.json` (on the website, in that b
 
 **Settings › Voice › Speak on this device** reads the ride out loud, so you don't have to look: each
 workout step as it starts (`Step 4 of 10. 3 minutes, 280 watts, 95 rpm.`), `30 seconds. Next: …`
-before it ends, `3, 2, 1` into a harder step, halfway and workout complete, your lap time and power
+before it ends, `3, 2, 1` before a target changes, halfway and workout complete, your lap time and power
 when you press Lap, a ride summary every 10 minutes, Paused / Resumed / Ride finished, and the FTP
 test's coaching. Off target, it says `Up 20 watts` or `Ease off 15 watts` in place of the beep, with
 the same 7 s / 15 s rule. It uses the browser's own voice (a voice on this computer is picked first,
@@ -347,7 +347,15 @@ to get a good test** has the full checklist: rested, fed, a fan, the same setup 
 **Settings > Workout > Load workout** reads a Zwift `.zwo`, an `.erg` (watts) or an `.mrc`
 (% FTP) file. A band above the big numbers then shows the current step, its target power,
 cadence, heart rate and/or speed, time left, the next step and a profile of the whole
-workout. The workout starts with **Start** and follows the ride timer. When power is more
+workout. The workout starts with **Start** and follows the ride timer.
+
+In the last 10 s before a target changes, a bright bar in the band counts down and says what changes:
+`5  Speed 25 → 28 km/h  Cadence 85 → 100 rpm`. It covers power, grade, speed, heart rate and cadence, with a tick
+at 3, 2 and 1 and a longer tone at the change (with spoken cues on, the voice counts instead). A step under
+20 s counts down only in its second half, and a step with the same targets as the one before doesn't. Pick 5, 10 or
+15 s, or turn it off, under **Training > Workout**; the beep checkbox there also turns off the ticks.
+
+When power is more
 than 7 % (at least 10 W) off the target, cadence more than 8 rpm off, or heart rate more
 than 5 bpm off (checked from 30 s into a step, since heart rate is slow to follow), or speed
 more than 2 km/h off, the band turns

@@ -1,6 +1,6 @@
 // Structured workouts: load a .zwo (Zwift), .erg or .mrc file, follow its steps during a
 // recorded ride, and beep when power, cadence or heart rate stays off target for more than 7 s,
-// at most once every 15 s.
+// at most once every 15 s. Before a step that changes a target, the band counts down to it (changes.ts).
 // With Trainer control off the rider holds the target. With it on, a step's grade sets the
 // trainer's climb, and in ERG mode a step's power target sets the trainer (control/climb.jsx).
 // Heart-rate targets are an extra .zwo attribute (Zwift ignores it): HeartRate="140" (bpm) on
@@ -10,11 +10,13 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'r
 import type { SeriesKey } from '../types/feed';
 import type { OffKind, PlanPoint, Segment, Workout, WorkoutAt } from '../types/workout';
 import { parseXml } from '../util/xml';
+import { changeSoon } from './changes';
 
 const BEEP_GAP_MS = 15000;     // at most one beep every 15 s
 const BEEP_AFTER_MS = 7000;    // only once off target for longer than this without a break
 const GRACE_S = 8;             // no beep in the first seconds of a step (time to change effort)
 const HR_GRACE_S = 30;         // heart rate needs longer to follow a new effort
+export const COUNTDOWN_S = 10;  // counts down to a change this long before it (time to shift gear), unless set otherwise
 
 // Segments: see types/workout.ts
 export function parseWorkout(text: string, fileName: string): Workout {
@@ -186,22 +188,24 @@ function unlockAudio() {
 if (typeof document !== 'undefined')                // any tap or key (e.g. Start) unlocks sound
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, unlockAudio, { capture: true });
 
-export function beep(kind: string) {
+// Tones as [Hz, seconds from now], each `len` seconds long.
+function play(tones: [number, number][], len = 0.15) {
   try {
     unlockAudio();
-    const low = kind.endsWith('low');
-    // too low: two rising beeps; too high: one falling beep
-    const tones = low ? [[660, 0], [880, 0.18]] : [[880, 0], [520, 0.18]];
     for (const [f, d] of tones) {
       const o = ctx!.createOscillator(), g = ctx!.createGain(), t = ctx!.currentTime + d;
       o.frequency.value = f; o.type = 'sine';
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.4, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
-      o.connect(g).connect(ctx!.destination); o.start(t); o.stop(t + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g).connect(ctx!.destination); o.start(t); o.stop(t + len + 0.01);
     }
   } catch (e) { /* no audio available */ }
 }
+// too low: two rising beeps; too high: one falling beep
+export const beep = (kind: string) => play(kind.endsWith('low') ? [[660, 0], [880, 0.18]] : [[880, 0], [520, 0.18]]);
+const tick = () => play([[1040, 0]]);                // 3, 2, 1 before a change ...
+const go = () => play([[1400, 0]], 0.35);            // ... and the change itself
 
 const fmt = (s: number) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const MSG: Record<OffKind, string> = { low: 'Too low', high: 'Too high', 'cad-low': 'Cadence too low', 'cad-high': 'Cadence too high',
@@ -265,9 +269,11 @@ interface WorkoutBandProps {
   wo: Workout; t: number; mode: 'ready' | 'recording' | 'finished'; ftp: number;
   power: Reading; cadence: Reading; hr: Reading; speed: Reading; sound: boolean;
   paused?: boolean;                                 // ride paused: the step waits, no off target, no beep
+  countdown?: number;                               // seconds to count down before a target changes, 0 = off
+  ticks?: boolean;                                  // a tick at 3, 2, 1 and a longer tone at the change
   onRemove?: () => void;                            // no Remove button without it (FTP test)
 }
-export function WorkoutBand({ wo, t, mode, ftp, power, cadence, hr, speed, sound, paused = false, onRemove }: WorkoutBandProps) {
+export function WorkoutBand({ wo, t, mode, ftp, power, cadence, hr, speed, sound, paused = false, countdown = COUNTDOWN_S, ticks = false, onRemove }: WorkoutBandProps) {
   const at = mode === 'ready' ? workoutAt(wo, 0, ftp) : workoutAt(wo, t, ftp);
   const off = mode === 'recording' && !paused ? offTarget(at, power, cadence, hr, speed) : null;
   const d = off && at ? offDetail(off, at, power, cadence, hr, speed) : null;   // offTarget is null without a step
@@ -277,6 +283,17 @@ export function WorkoutBand({ wo, t, mode, ftp, power, cadence, hr, speed, sound
   useEffect(() => {
     if (beepDue(clock.current, off, Date.now(), sound)) beep(off!);
   }, [off, t, sound, power, cadence, hr, speed]);
+
+  const soon = at && mode === 'recording' && !paused ? changeSoon(at, countdown, ftp) : null;
+  const left = soon ? soon.left : null;
+  const counted = useRef<number | null>(null);      // the number last shown, so each one ticks once
+  useEffect(() => {
+    const was = counted.current;
+    counted.current = left;
+    if (!ticks || was === left) return;
+    if (left != null && left <= 3) tick();
+    else if (left == null && was === 1 && !paused) go();
+  }, [left, ticks, paused]);
 
   const prof = profileOf(wo, ftp);
   const max = Math.max(...wo.segs.map(s => Math.max(prof.v(s), prof.v(s, true))), 1);
@@ -302,16 +319,24 @@ export function WorkoutBand({ wo, t, mode, ftp, power, cadence, hr, speed, sound
               : at.into < (at.s.hr && at.target == null ? HR_GRACE_S : GRACE_S) ? 'Get to the target' : 'On target'}</span>
           {at.next && <span className="wo-next">Next: {segText(at.next, ftp)} for {fmt(at.next.dur)}</span>}
         </div>)}
-      <svg className="wo-profile" viewBox={`0 0 ${wo.total} 100`} preserveAspectRatio="none" aria-hidden="true">
-        {wo.segs.map((s, i) => {
-          const y0 = 100 - (prof.v(s) / max) * 92, y1 = 100 - (prof.v(s, true) / max) * 92;
-          const p = <polygon key={i} points={`${x},100 ${x},${y0} ${x + s.dur},${y1} ${x + s.dur},100`}
-                             className={at && i === at.i ? 'cur' : prof.free(s) ? 'free' : ''} />;
-          x += s.dur;
-          return p;
-        })}
-        {mode !== 'ready' && <line x1={Math.min(t, wo.total)} x2={Math.min(t, wo.total)} y1="0" y2="100" vectorEffect="non-scaling-stroke" />}
-      </svg>
+      <div className="wo-bar">
+        <svg className="wo-profile" viewBox={`0 0 ${wo.total} 100`} preserveAspectRatio="none" aria-hidden="true">
+          {wo.segs.map((s, i) => {
+            const y0 = 100 - (prof.v(s) / max) * 92, y1 = 100 - (prof.v(s, true) / max) * 92;
+            const p = <polygon key={i} points={`${x},100 ${x},${y0} ${x + s.dur},${y1} ${x + s.dur},100`}
+                               className={at && i === at.i ? 'cur' : prof.free(s) ? 'free' : ''} />;
+            x += s.dur;
+            return p;
+          })}
+          {mode !== 'ready' && <line x1={Math.min(t, wo.total)} x2={Math.min(t, wo.total)} y1="0" y2="100" vectorEffect="non-scaling-stroke" />}
+        </svg>
+        {/* Over the profile, so nothing moves when it comes and goes. Read out once, without the numbers counting. */}
+        <div className={'wo-soon' + (soon && soon.changes.length > 1 ? ' many' : '')} aria-live="polite">
+          {soon && <><b className="n" aria-hidden="true">{soon.left}</b><span className="sr-only">Coming up: </span>
+            <span className="chgs">{soon.changes.map(c => <span className="chg" key={c.what}><span className={c.unit ? 'what' : undefined}>{c.what} </span>
+              {c.from && <span className="from">{c.from} → </span>}<b>{c.to}</b> </span>)}</span></>}
+        </div>
+      </div>
     </section>
   );
 }
@@ -319,8 +344,9 @@ export function WorkoutBand({ wo, t, mode, ftp, power, cadence, hr, speed, sound
 // Settings field: load / remove a workout, sound on/off, test sound.
 export interface WorkoutSettingsProps {
   wo: Workout | null; setWo: (wo: Workout | null) => void; sound: boolean; setSound: (on: boolean) => void;
+  countdown: number; setCountdown: (secs: number) => void;
 }
-export function WorkoutSettings({ wo, setWo, sound, setSound }: WorkoutSettingsProps) {
+export function WorkoutSettings({ wo, setWo, sound, setSound, countdown, setCountdown }: WorkoutSettingsProps) {
   const [err, setErr] = useState<string | null>(null);
   const load = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -337,7 +363,16 @@ export function WorkoutSettings({ wo, setWo, sound, setSound }: WorkoutSettingsP
       {wo && <button onClick={() => setWo(null)}>Remove</button>}
     </div>
     <div className="inline check">
-      <label><input type="checkbox" checked={sound} onChange={e => setSound(e.target.checked)} /> Beep when off target</label>
+      <label htmlFor="step-countdown">Countdown before a change</label>
+      <select id="step-countdown" value={countdown} onChange={e => setCountdown(+e.target.value)}>
+        <option value={0}>Off</option>
+        <option value={5}>5 seconds</option>
+        <option value={10}>10 seconds</option>
+        <option value={15}>15 seconds</option>
+      </select>
+    </div>
+    <div className="inline check">
+      <label><input type="checkbox" checked={sound} onChange={e => setSound(e.target.checked)} /> Beep when off target and at 3, 2, 1</label>
       <button className="quiet" onClick={() => beep('low')}>Test sound</button>
     </div>
     <p className={'help' + (err ? ' err' : '')}>{err || (wo

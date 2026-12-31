@@ -106,6 +106,45 @@ describe('workout band', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Heart rate too low');
   });
 
+  it('counts down to a change and says what changes, then goes away', () => {
+    const { rerender, container } = render(band({ t: 109 }));
+    const bar = container.querySelector('.wo-soon')!;
+    expect(bar).toBeEmptyDOMElement();
+    rerender(band({ t: 110 }));
+    expect(bar).toHaveTextContent('10Coming up: Power free Heart rate 150 bpm Cadence free');
+    rerender(band({ t: 119 }));
+    expect(bar.querySelector('.n')).toHaveTextContent(/^1$/);
+    expect(bar.querySelector('.n')).toHaveAttribute('aria-hidden', 'true');        // a screen reader hears the change, not the count
+    rerender(band({ t: 120 }));
+    expect(bar).toBeEmptyDOMElement();
+  });
+
+  it('no countdown before Start, while paused, or when it is off', () => {
+    for (const p of [{ mode: 'ready' }, { paused: true }, { countdown: 0 }] as Props[]) {
+      const { container, unmount } = render(band({ t: 115, ...p }));
+      expect(container.querySelector('.wo-soon')).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
+
+  it('ticks once at 3, 2 and 1, and a longer tone at the change', () => {
+    const { rerender } = render(band({ t: 112, ticks: true }));
+    for (const t of [113, 114, 115, 116, 117, 117, 118, 119, 119, 120, 121]) rerender(band({ t, ticks: true }));
+    expect(tones).toEqual([1040, 1040, 1040, 1400]);
+  });
+
+  it('no tone at a change that did not come: paused in the last second', () => {
+    const { rerender } = render(band({ t: 119, ticks: true }));
+    rerender(band({ t: 119, ticks: true, paused: true }));
+    expect(tones).toEqual([1040]);
+  });
+
+  it('no ticks when they are off', () => {
+    const { rerender } = render(band({ t: 117 }));
+    for (const t of [118, 119, 120]) rerender(band({ t }));
+    expect(tones).toEqual([]);
+  });
+
   it('workout complete', () => {
     render(band({ t: 200 }));
     expect(screen.getByText('Workout complete.')).toBeInTheDocument();

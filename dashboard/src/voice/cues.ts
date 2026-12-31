@@ -5,11 +5,12 @@
 // page loads says nothing: a reload mid-ride doesn't repeat the step it is in.
 import type { OffKind, Segment, WorkoutAt } from '../types/workout';
 import type { TestProgress } from '../ftp/ftp';
+import { stepChanges } from '../workout/changes';
 
 export interface VoiceSettings {
   on: boolean;                       // off by default, per browser: the laptop and the phone don't both talk
   steps: boolean;                    // step starts, 30 s warning, halfway, workout complete
-  countdown: boolean;                // 3, 2, 1 at the end of a step
+  countdown: boolean;                // 3, 2, 1 before a target changes
   offTarget: boolean;                // "Up 20 watts" in place of the off-target beep
   laps: boolean;                     // lap summary when Lap is pressed
   every: number;                     // minutes between ride summaries, 0 = never
@@ -89,15 +90,6 @@ export function offLine(o: Off): string {
 // Steps without a power target that say more by what they are for (the FTP test's, ftp/ftp.tsx).
 const NO_TARGET: Record<string, string> = { '5 min hard': 'hard but controlled', '20 min test': 'as hard as you can hold to the end' };
 
-// A step worth counting down into: clearly harder than the one before, or one with no target that
-// asks for an effort (the FTP test's hard parts).
-function harder(s: Segment, next: Segment | undefined, ftp: number): boolean {
-  if (!next) return false;
-  if (next.lo == null) return next.name in NO_TARGET;
-  if (s.lo == null) return false;
-  return watts(next.lo, next, ftp) > watts(Math.max(s.lo, s.hi ?? s.lo), s, ftp) * 1.1;
-}
-
 const crossed = (a: number, b: number, x: number) => a < x && b >= x;
 const crossedDown = (a: number, b: number, x: number) => a > x && b <= x;
 
@@ -139,7 +131,7 @@ export function cuesBetween(prev: Frame | null, cur: Frame, cfg: VoiceSettings, 
       const s = b.at.s;
       if (s.dur >= 90 && crossedDown(a.at.left, b.at.left, 30))
         say(b.at.next ? `30 seconds. Next: ${targetWords(b.at.next, ftpW)}.` : '30 seconds to go in the workout.', PRI.step);
-      if (cfg.countdown && harder(s, b.at.next, ftpW))
+      if (cfg.countdown && stepChanges(s, b.at.next, ftpW).length)
         for (const n of [3, 2, 1]) if (crossedDown(a.at.left, b.at.left, n)) { say(`${n}`, PRI.countdown); break; }
     }
     if (!cur.ftp && b.total >= 600 && crossed(a.t, b.t, b.total / 2) && b.at) say('Halfway.', PRI.summary);

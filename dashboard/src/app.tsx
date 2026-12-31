@@ -63,7 +63,7 @@ import { PRI } from './voice/cues';
 import { say } from './voice/speak';
 import { useVoiceCues } from './voice/voice';
 import { useVoiceSettings } from './voice/voice-settings';
-import { WorkoutBand, tileTargets, workoutAt } from './workout/workout';
+import { COUNTDOWN_S, WorkoutBand, tileTargets, workoutAt } from './workout/workout';
 
 type Mode = RideState;                   // what the page shows: ready (preview), recording, finished
 
@@ -115,6 +115,7 @@ export function App() {
   const routeHere = () => setRouteRun(mode !== 'ready' ? { ride: rideId, from: hist.length } : null);
   const setRoute = (r: RouteData | null) => { setGpx(r); routeHere(); };
   const [woSound, setWoSound] = useStored('workoutSound', true);
+  const [woCountdown, setWoCountdown] = useStored('workoutCountdown', COUNTDOWN_S);
   const [voice, setVoice] = useVoiceSettings();
   const [ftpHide] = useStored('ftpHideLive', false);
   const [sent, setSent] = useStored<Sent | null>('sent', NOT_SENT);   // which buttons were used for which .fit
@@ -262,6 +263,7 @@ export function App() {
     } : null,
   });
   const beepOn = woSound && !(voice.on && voice.offTarget);
+  const ticksOn = woSound && !(voice.on && voice.steps && voice.countdown);   // the voice says 3, 2, 1
 
   return (
     <div className="wrap">
@@ -273,7 +275,7 @@ export function App() {
       {!online && <div className="offline" role="alert">The dashboard lost contact with the logger.
         If it was stopped, start it again with <b>Start X2Max</b>. Retrying…
         {host?.here && mode === 'recording' && <> <b>Keep this tab open:</b> it is still recording, and the whole ride is saved when the logger is back.</>}</div>}
-      {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound }} builder={{ ftp, setWo }}
+      {page === 'train' ? <Train workout={{ wo, setWo, sound: woSound, setSound: setWoSound, countdown: woCountdown, setCountdown: setWoCountdown }} builder={{ ftp, setWo }}
                                  ftpTest={{ ftpStatus, ftp, setFtp, recording: mode === 'recording', startArmed: testArmed, onStart: startTest }} />
       : page === 'route' ? <RoutePage route={gpx} setRoute={setRoute} at={routeAt} race={race} mode={mode} ctl={ctl} kg={rideKg}
                                      speedFrom={speedFrom} setSpeedFrom={setSpeedFrom} onRestart={routeHere} />
@@ -297,7 +299,7 @@ export function App() {
       {ftpStatus && ftpRun && mode !== 'ready' && <FtpTestBand ftpStatus={ftpStatus} hist={hist} mode={mode} ftp={ftp} setFtp={setFtp} />}
       {showCtl && <ClimbBand ctl={ctl} ftp={ftp} follow={woDrives} />}
       {gpx && <RouteBand route={gpx} at={routeAt} race={race} mode={mode} />}
-      {activeWo && mode !== 'finished' ? <WorkoutBand wo={activeWo} t={woT} mode={mode} ftp={ftp} sound={beepOn}
+      {activeWo && mode !== 'finished' ? <WorkoutBand wo={activeWo} t={woT} mode={mode} ftp={ftp} sound={beepOn} countdown={woCountdown} ticks={ticksOn}
                             onRemove={testing ? undefined : () => setWo(null)} paused={paused} {...reading} /> : null}
       {mode === 'finished' && hist.length > 0 && <RideReview hist={hist} st={st} ftp={ftp} workout={rideWo} woStart={0} ftpTest={!!ftpRun}
                                                                    coach={online ? status.coach : undefined} laps={laps} source="live"
