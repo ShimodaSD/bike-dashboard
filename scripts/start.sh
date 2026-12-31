@@ -100,7 +100,15 @@ build_dashboard() {
   (
     cd dashboard || exit 1
     pnpm install --frozen-lockfile --silent && pnpm --silent build
-  ) || { echo "The dashboard build failed (see above)."; return 1; }
+  ) && return 0
+  # Nothing edited here (a git pull also makes the files newer): the committed dashboard.html is
+  # up to date, so a pnpm that is too old, or no internet, doesn't stop a ride.
+  if git diff --quiet HEAD -- dashboard 2>/dev/null; then
+    echo "The dashboard build failed (see above): using the built dashboard.html, which is up to date."
+    return 0
+  fi
+  echo "The dashboard build failed (see above)."
+  return 1
 }
 
 # Optional features and the .env key each one needs. Values are never printed.

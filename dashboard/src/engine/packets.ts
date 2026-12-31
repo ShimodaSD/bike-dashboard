@@ -111,7 +111,7 @@ export const pyRound = (v: number) => {                       // Python's round(
 };
 
 /** Set Indoor Bike Simulation Parameters: wind (0.001 m/s), grade (0.01 %), crr (0.0001), cw (0.01 kg/m). */
-export function cmdSimulation(gradePct: number, crr = 0.004, cw = 0.51, windMs = 0): Uint8Array {
+export function cmdSimulation(gradePct: number, crr = 0.004, cw = 0.51, windMs = 0): Uint8Array<ArrayBuffer> {
   const b = new DataView(new ArrayBuffer(7));
   b.setUint8(0, OP.simulation);
   b.setInt16(1, pyRound(windMs * 1000), true);
@@ -121,7 +121,7 @@ export function cmdSimulation(gradePct: number, crr = 0.004, cw = 0.51, windMs =
   return new Uint8Array(b.buffer);
 }
 
-export function cmdTargetPower(watts: number): Uint8Array {
+export function cmdTargetPower(watts: number): Uint8Array<ArrayBuffer> {
   const b = new DataView(new ArrayBuffer(3));
   b.setUint8(0, OP.targetPower);
   b.setInt16(1, pyRound(watts), true);
@@ -153,7 +153,7 @@ export function parsePowerRange(data: ArrayBuffer | ArrayBufferView): [number, n
 const PAGE = { general: 0x10, trainer: 0x19, targetPower: 0x31, wind: 0x32, track: 0x33 };
 
 /** Wrap one 8-byte page in an ANT broadcast message with its checksum. */
-export function fecFrame(page: number[]): Uint8Array {
+export function fecFrame(page: number[]): Uint8Array<ArrayBuffer> {
   if (page.length !== 8) throw new RangeError('an FE-C page is 8 bytes');
   const body = [0xa4, 9, 0x4e, 0x05, ...page];
   return new Uint8Array([...body, body.reduce((x, b) => x ^ b, 0)]);

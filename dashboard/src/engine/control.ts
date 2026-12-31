@@ -38,7 +38,7 @@ export const trainerGrade = (grade: number, difficulty: number) => Math.round(gr
 /** What the Bluetooth layer gives control once the trainer is connected. */
 export interface ControlLink {
   kind: 'ftms' | 'fec' | 'none' | 'demo';
-  write?: (data: Uint8Array) => Promise<void>;
+  write?: (data: Uint8Array<ArrayBuffer>) => Promise<void>;
   supports?: { sim: boolean; erg: boolean };
   powerRange?: [number, number] | null;
 }
@@ -239,7 +239,7 @@ export class TrainerControl {
   }
 
   /** Write one command and wait for its answer (FTMS). FE-C has no answer: written is done. */
-  private send(payload: Uint8Array): Promise<number> {
+  private send(payload: Uint8Array<ArrayBuffer>): Promise<number> {
     const link = this.link;
     const go = async () => {
       if (!link?.write || link.kind === 'demo') return 0x01;
