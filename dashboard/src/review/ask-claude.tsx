@@ -3,6 +3,7 @@
 // adds recent Garmin rides and asks Claude (logger/coach.py). The request runs from the click
 // handler; the parent keys this component by ride, so a new ride starts fresh.
 import { useState } from 'react';
+import { askLogger } from '../backend/coach';
 import type { CoachResult, CoachStatus, CoachVerdict } from '../types/coach';
 import type { RideSummary } from './summary';
 import { trainingLogNow } from '../log/context';
@@ -13,16 +14,7 @@ const VERDICT: Record<CoachVerdict, string> = { great: 'Great ride', good: 'Good
 
 async function askCoach(summary: RideSummary, garmin: boolean): Promise<CoachResult> {
   const training_log = await trainingLogNow(garmin);          // fitness, fatigue, form and the last weeks (null: not available)
-  let res: Response;
-  try {
-    res = await fetch('/coach', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify(training_log ? { ...summary, training_log } : summary) });
-  } catch {
-    throw new Error('The dashboard lost contact with the logger.');
-  }
-  const data = await res.json().catch(() => null) as (CoachResult & { error?: string }) | null;
-  if (!res.ok || !data || data.error || !data.review) throw new Error(data?.error || `The logger answered ${res.status}.`);
-  return data;
+  return askLogger<CoachResult>('/coach', training_log ? { ...summary, training_log } : summary, 'review');
 }
 
 export function AskClaude({ coach, summary }: { coach: CoachStatus; summary: () => RideSummary }) {

@@ -69,6 +69,15 @@ def test_load_env_missing_file(tmp_path):
     assert load_env(str(tmp_path / "nope")) == []
 
 
+def test_env_example_has_every_key_and_leaves_the_features_off(monkeypatch):
+    from paths import ROOT
+    for key in ("ANTHROPIC_API_KEY", "GARMIN_API_KEY"):
+        monkeypatch.setenv(key, "x")                           # so monkeypatch puts it back afterwards
+        monkeypatch.delenv(key)
+    assert load_env(os.path.join(ROOT, ".env.example")) == ["ANTHROPIC_API_KEY", "GARMIN_API_KEY"]
+    assert coach_mod.Coach().status() == {"claude": False, "garmin": False, "model": coach_mod.MODEL}
+
+
 # ---------------------------------------------------------------- Coach
 def test_evaluate_sends_ride_and_recent_rides_and_reads_the_review():
     client, msgs = fake_client()
@@ -139,6 +148,74 @@ def test_no_api_key(monkeypatch):
 def test_no_ride():
     with pytest.raises(coach_mod.CoachError, match="No ride"):
         coach_mod.Coach(garmin=FakeGarmin(), client=fake_client()[0]).evaluate({"foo": 1})
+
+
+# ---------------------------------------------------------------- plan()
+def plan_day(date, name="Sweet spot"):
+    return {"date": date, "effort": "moderate", "name": name, "why": "You are fresh.", "blocks": []}
+
+
+PLAN = {"readiness": "normal", "headline": "One hard day.", "health": "Form is neutral.", "advice": "Sleep well.",
+        "days": [plan_day("2026-12-25"), plan_day("2026-12-26", "Rest")]}
+ASK = {"days": [{"date": "2026-12-25", "can_ride": True}, {"date": "2026-12-26", "can_ride": False}],
+       "request": {"minutes": 60, "goal": "Raise my FTP", "note": "heavy legs"}, "rider": {"ftp_w": 200},
+       "training_log": {"today": {"form": -4}, "weeks": [], "rides": []}}
+
+
+def test_plan_sends_the_health_data_and_reads_the_plan():
+    client, msgs = fake_client(text=json.dumps(PLAN))
+    out = coach_mod.Coach(garmin=FakeGarmin([row("2026-12-24 18:00:00", "Tempo")]), client=client).plan(ASK)
+    assert out["plan"] == PLAN and out["used"] == {"activities": 1, "sleep": 1, "hrv": 0} and out["garmin_note"] is None
+    kw = msgs.calls[0]
+    assert kw["system"] == coach_mod.PLAN_SYSTEM and kw["output_config"]["format"]["schema"] == coach_mod.PLAN_SCHEMA
+    assert kw["fallbacks"] == "default"
+    sent = json.loads(kw["messages"][0]["content"])
+    assert sent["garmin"]["sleep"][0]["sleepScore"] == 81 and sent["request"]["note"] == "heavy legs"
+    assert sent["days"] == ASK["days"] and sent["training_log"] == ASK["training_log"] and sent["now"]
+
+
+def test_plan_keeps_only_the_days_asked_for_once_and_in_order():
+    days = [plan_day("2026-12-26", "Rest"), plan_day("2026-12-25", "First"), plan_day("2026-12-25", "Again"), plan_day("2027-01-01")]
+    out = coach_mod.Coach(garmin=FakeGarmin(), client=fake_client(text=json.dumps({**PLAN, "days": days}))[0]).plan(ASK)
+    assert [(d["date"], d["name"]) for d in out["plan"]["days"]] == [("2026-12-25", "First"), ("2026-12-26", "Rest")]
+
+
+def test_plan_for_other_days_only_is_no_plan():
+    client = fake_client(text=json.dumps({**PLAN, "days": [plan_day("2027-01-01")]}))[0]
+    with pytest.raises(coach_mod.CoachError, match="couldn't be read"):
+        coach_mod.Coach(garmin=FakeGarmin(), client=client).plan(ASK)
+
+
+def test_plan_without_garmin_says_so():
+    out = coach_mod.Coach(garmin=FakeGarmin(configured=False), client=fake_client(text=json.dumps(PLAN))[0]).plan(ASK)
+    assert out["garmin_note"] == "Garmin not set up" and out["used"] == {"activities": 0, "sleep": 0, "hrv": 0}
+
+
+@pytest.mark.parametrize("payload", [None, {}, {"days": []}, {"days": "today"}, {"days": [{"date": "tomorrow"}]}, {"days": [None]},
+                                     {"days": [{"date": "2026-12-25"}] * 2}, {"days": [{"date": f"2026-12-{d}"} for d in range(10, 18)]}])
+def test_plan_needs_one_to_seven_days(payload):
+    client, msgs = fake_client(text=json.dumps(PLAN))
+    with pytest.raises(coach_mod.CoachError, match="No days"):
+        coach_mod.Coach(garmin=FakeGarmin(), client=client).plan(payload)
+    assert not msgs.calls                                       # nothing sent, nothing paid
+
+
+def test_plan_declined():
+    with pytest.raises(coach_mod.CoachError, match="declined to plan"):
+        coach_mod.Coach(garmin=FakeGarmin(), client=fake_client(stop="refusal")[0]).plan(ASK)
+
+
+def test_plan_schema_is_one_the_api_accepts():
+    """Structured outputs: every object closed with all its fields required, no numeric limits."""
+    def walk(node):
+        assert not {"minimum", "maximum", "minItems", "maxItems", "maxLength"} & set(node)
+        if node["type"] == "object":
+            assert node["additionalProperties"] is False and node["required"] == list(node["properties"])
+            for child in node["properties"].values():
+                walk(child)
+        elif node["type"] == "array":
+            walk(node["items"])
+    walk(coach_mod.PLAN_SCHEMA)
 
 
 # ---------------------------------------------------------------- Garmin rows
@@ -245,6 +322,30 @@ def test_post_coach_returns_the_review(hub):
     code, hdrs, body = run(go())
     assert code == 200 and hdrs["content-type"] == "application/json"
     assert json.loads(body)["review"]["headline"] == "Solid endurance ride."
+
+
+def test_post_plan_returns_the_plan_and_shares_the_hourly_limit(hub, monkeypatch):
+    monkeypatch.setattr("web_server.COACH_PER_HOUR", 2)
+    client, msgs = fake_client(text=json.dumps(PLAN))
+    hub.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False), client=client)
+
+    async def go():
+        async with serve(hub) as port:
+            return [await request(port, "POST", path, body=json.dumps(body).encode())
+                    for path, body in (("/coach/plan", ASK), ("/coach", RIDE), ("/coach/plan", ASK))]
+    first, _, third = run(go())
+    assert first[0] == 200 and json.loads(first[2])["plan"]["headline"] == "One hard day."
+    assert third[0] == 429 and "2 questions" in json.loads(third[2])["error"] and len(msgs.calls) == 2
+
+
+def test_other_websites_cannot_ask_for_a_plan(hub):
+    client, msgs = fake_client(text=json.dumps(PLAN))
+    hub.coach = coach_mod.Coach(garmin=FakeGarmin(configured=False), client=client)
+
+    async def go():
+        async with serve(hub) as port:
+            return await request(port, "POST", "/coach/plan", {"Origin": "https://evil.example"}, json.dumps(ASK).encode())
+    assert run(go())[0] == 403 and not msgs.calls
 
 
 def test_post_coach_error_is_json(hub, monkeypatch):
