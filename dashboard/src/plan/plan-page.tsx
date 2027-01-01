@@ -179,7 +179,7 @@ function PlanCard({ plan, today, ftp, garmin, setWo, headRef }: {
       <p className="plan-text">{answer.advice}</p>
       <p className="help">Written by Claude on {dayName(dayOf(new Date(plan.at)))}{from.length ? ` from ${LIST.format(from)}` : ''}.
         {!plan.log && ' Your training log couldn’t be read, so it isn’t in this plan.'}
-        {garmin && plan.garminNote && ` Garmin: ${plan.garminNote}`} It can be wrong and is not medical advice: go by how you feel.</p>
+        {garmin && plan.garminNote && ` Garmin: ${plan.garminNote}`}</p>
     </section>
   );
 }

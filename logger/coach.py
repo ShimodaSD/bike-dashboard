@@ -40,7 +40,7 @@ You get JSON with:
   judged, the workout's targets and misses if one was followed, and a 1-minute profile of power,
   heart rate and cadence. With the rider's weight set it also has weight_kg, W/kg figures and
   their level on Coggan's power profile (ftp_level, best_wkg). Use W/kg to
-  judge the efforts; don't advise the rider to lose or gain weight.
+  judge the efforts.
 - "local_review": the notes the dashboard already shows (ride type, load, drift, pacing, workout).
 - "garmin": from the rider's Garmin account (any part may be empty): "activities" = the last six
   weeks of activities, newest first, all sports (TSS / IF only where Garmin had power); "sleep" and
@@ -61,8 +61,7 @@ Write the review the rider will read on a phone between sessions:
   load, heat or fuelling when the data points that way), compare with recent rides when they help,
   and judge the rider's training load across the last days and weeks.
 - Be specific and practical, like a coach talking to an athlete: numbers in watts, bpm, minutes.
-- Plain language, short sentences. No medical advice; suggest seeing a professional only for
-  real warning signs.
+- Plain language, short sentences.
 - Write in the same language as the rider's activity names in "garmin" if they are clearly not English;
   otherwise English."""
 
@@ -107,8 +106,6 @@ How to plan:
 - First judge how ready the rider is today: form, the load of the last days, sleep and HRV against their own
   usual level, and their note. Health comes before the goal: with poor sleep, low HRV, an overreaching form
   or a note about being tired, plan easier than the goal asks for, or rest.
-- When the note mentions illness, fever, chest pain, dizziness or an injury, plan rest and suggest seeing a
-  professional. Give no other medical advice, and don't advise the rider to lose or gain weight.
 - Use only the numbers you were given. When sleep, HRV or the training log is missing, say so and plan with
   more care. Never make up a value.
 - Give exactly one entry per date in "days", in the same order. A day with "can_ride" false is rest. Rest is
