@@ -298,8 +298,7 @@ same 20 questions an hour.
 The plan says how ready you are and why, then gives each day a session or rest. The dashboard checks every
 session (nothing above 200 % of FTP, the workout builder's limits) and works out its time and load itself.
 **Use this workout** loads it for the next ride, like a file; **Save for later** puts it under
-Training › Saved workouts, where you can edit it. The plan stays in the browser that asked for it. It can
-be wrong and is not medical advice.
+Training › Saved workouts, where you can edit it. The plan stays in the browser that asked for it.
 
 **Settings > Heart rate zones** sets zones in bpm, next to the power zones: 5 zones from max
 heart rate (60 / 70 / 80 / 90 %, as on a Garmin watch) or Joe Friel's 7 cycling zones from
