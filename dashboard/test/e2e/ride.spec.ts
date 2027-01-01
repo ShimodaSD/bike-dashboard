@@ -122,6 +122,29 @@ test('keyboard: S, L, F F', async ({ page, isMobile }) => {
   await expect(strip(page)).toContainText('Saved on this computer');
 });
 
+test('workout: a countdown before speed and cadence change, and nothing else moves', async ({ page }) => {
+  await openPage(page, 'Training');
+  await page.getByLabel('Load workout').setInputFiles({ name: 'steps.zwo', mimeType: 'text/xml', buffer: Buffer.from(
+    `<workout_file><name>Steps</name><workout><FreeRide Duration="12" Speed="25" Cadence="85"/>
+     <FreeRide Duration="60" Speed="31" Cadence="100"/></workout></workout_file>`) });
+  await openPage(page, 'Live');
+  await page.getByRole('button', { name: /^Start(?! FTP)/ }).click();
+  const band = page.getByRole('region', { name: 'Workout' }), soon = band.locator('.wo-soon');
+  await expect(band).toContainText('0:09 left');
+  await expect(soon).toBeEmpty();
+  const places = () => page.evaluate(() => [...document.querySelectorAll('.workout, .hero .tile')].map(e => { const r = e.getBoundingClientRect(); return [r.top + scrollY, r.height].map(Math.round); }));
+  const before = await places();
+  await expect(soon).toContainText('31 km/h');
+  await expect(soon).toContainText('100 rpm');
+  expect(await places()).toEqual(before);
+  expect(await soon.evaluate(e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)).toBe(true);         // all of it fits
+  await expect(band).toContainText('Step 2/2');
+  await expect(soon).toBeEmpty();
+  await finish(page);
+  await openPage(page, 'Training');
+  await page.getByRole('button', { name: 'Remove' }).click();
+});
+
 test('workout: load in Training, the band follows the ride', async ({ page }) => {
   await openPage(page, 'Training');
   await page.getByLabel('Load workout').setInputFiles(join(WORKOUTS, 'power-sweet-spot.zwo'));

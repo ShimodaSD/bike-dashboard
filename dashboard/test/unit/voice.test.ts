@@ -62,11 +62,11 @@ describe('when', () => {
   });
   it('warns 30 s before the next step, then counts down', () => {
     expect(lines(frame(269), frame(270))).toEqual(['30 seconds. Next: 280 watts, 95 rpm.']);
-    expect(lines(frame(296), frame(297))).toEqual(['3']);              // into a harder step
+    expect(lines(frame(296), frame(297))).toEqual(['3']);
     expect(lines(frame(297), frame(298))).toEqual(['2']);
     expect(lines(frame(298), frame(299))).toEqual(['1']);
     expect(lines(frame(298), frame(299), { ...ON, countdown: false })).toEqual([]);
-    expect(lines(frame(478), frame(479))).toEqual([]);                  // not into an easier one
+    expect(lines(frame(478), frame(479))).toEqual(['1']);               // into an easier one too
     expect(lines(frame(869), frame(870))).toEqual(['30 seconds to go in the workout.']);
   });
   it('says halfway and the end of the workout', () => {

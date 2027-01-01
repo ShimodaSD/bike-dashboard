@@ -15,7 +15,7 @@ const posted = () => vi.mocked(fetch).mock.calls.map(c => c[0]);
 function Harness({ recording = false, canCsv = true, onCsv = () => {} }) {
   const [ftp, setFtp] = useState(200), [kg, setKg] = useState<number | null>(null);
   const [smooth, setSmooth] = useState(0), [liveRate, setLiveRate] = useState<'auto' | 'fast' | 'saver'>('auto');
-  const [wo, setWo] = useState<Workout | null>(null), [sound, setSound] = useState(true);
+  const [wo, setWo] = useState<Workout | null>(null), [sound, setSound] = useState(true), [stepCountdown, setStepCountdown] = useState(10);
   const [sex, setSex] = useState<'m' | 'f'>('m');
   const [hr, setHr] = useState<HrSettings>(HR_DEFAULT);
   const [voice, setVoice] = useState<VoiceSettings>(VOICE_DEFAULT);
@@ -24,8 +24,8 @@ function Harness({ recording = false, canCsv = true, onCsv = () => {} }) {
     <Settings ftp={ftp} setFtp={setFtp} kg={kg} setKg={setKg} sex={sex} setSex={setSex} smooth={smooth} setSmooth={setSmooth}
               liveRate={liveRate} setLiveRate={setLiveRate} onCsv={onCsv} canCsv={canCsv} recording={recording} hr={hr} setHr={setHr} voice={voice} setVoice={setVoice}
               countdown={countdown} setCountdown={setCountdown} />
-    <Train workout={{ wo, setWo, sound, setSound }} />
-    <output data-testid="saved">{JSON.stringify({ ftp, kg, smooth, liveRate, wo: wo?.name ?? null, steps: wo?.segs.length, sound, hr })}</output>
+    <Train workout={{ wo, setWo, sound, setSound, countdown: stepCountdown, setCountdown: setStepCountdown }} />
+    <output data-testid="saved">{JSON.stringify({ ftp, kg, smooth, liveRate, wo: wo?.name ?? null, steps: wo?.segs.length, sound, stepCountdown, hr })}</output>
   </>;
 }
 const saved = () => JSON.parse(screen.getByTestId('saved').textContent!);
@@ -129,10 +129,18 @@ describe('workout', () => {
     expect(saved().wo).toBeNull();
   });
 
+  it('countdown before a change', async () => {
+    const user = userEvent.setup({ delay: null });
+    render(<Harness />);
+    expect(screen.getByLabelText('Countdown before a change')).toHaveValue('10');
+    await user.selectOptions(screen.getByLabelText('Countdown before a change'), 'Off');
+    expect(saved().stepCountdown).toBe(0);
+  });
+
   it('beep checkbox', async () => {
     const user = userEvent.setup({ delay: null });
     render(<Harness />);
-    await user.click(screen.getByLabelText('Beep when off target'));
+    await user.click(screen.getByLabelText('Beep when off target and at 3, 2, 1'));
     expect(saved().sound).toBe(false);
   });
 });

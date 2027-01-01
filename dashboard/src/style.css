@@ -359,7 +359,14 @@ td .now { font-size: 11px; font-weight: 600; color: var(--rec-text); margin-left
 .wo-state.ok { color: var(--done-text); }
 .wo-state.bad { color: var(--warning); }
 .wo-next { color: var(--text-muted); font-size: 14px; margin-left: auto; }
-.wo-profile { display: block; width: 100%; height: 36px; }
+.wo-profile { display: block; width: 100%; height: 100%; }
+.wo-bar { position: relative; height: 44px; }
+/* the countdown to the next change lies over the profile: the numbers around it stay where they are */
+.wo-soon:not(:empty) { position: absolute; inset: 0; display: flex; align-items: center; gap: 16px; padding: 0 16px; overflow: hidden;
+  background: var(--accent); color: var(--on-accent); border-radius: 8px; font-size: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wo-soon .n { font-size: 34px; font-weight: 700; line-height: 1; min-width: 1.2em; }
+.wo-soon .chgs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 20px; }
+.wo-soon .chg b { font-size: 24px; font-weight: 700; }
 .wo-profile polygon { fill: var(--border); stroke: var(--border); stroke-width: 0; }
 .wo-profile polygon.free { fill: var(--grid); }
 .wo-profile polygon.cur { fill: var(--power); }
@@ -644,6 +651,11 @@ header .controls button.pause.on { border-color: var(--warning); color: var(--wa
   .live > .main { order: 6; }
   .wo-target, .wo-left { font-size: 34px; }
   .wo-next { margin-left: 0; }
+  .wo-soon:not(:empty) { gap: 8px; padding: 0 12px; font-size: 15px; }
+  .wo-soon .chg b { font-size: 20px; }
+  .wo-soon.many .chgs { gap: 0 12px; line-height: 20px; }
+  .wo-soon.many .chg b { font-size: 17px; }
+  .wo-soon.many .what, .wo-soon.many .from { display: none; }      /* no room: the units say which is which */
   .delta b { font-size: 36px; }
 }
 
@@ -942,6 +954,7 @@ h1, h2, h3, .page-head h2 { text-wrap: balance; }
   .switch.on .knob::after { background: HighlightText; }
   button.armed::after { background: ButtonText; forced-color-adjust: none; }
   .hero .tile.off, .workout.off { border-width: 3px; }
+  .wo-soon:not(:empty) { border: 2px solid Highlight; }
 }
 
 /* ================= page change (hooks/route.ts): a short cross-fade where View Transitions exist */
